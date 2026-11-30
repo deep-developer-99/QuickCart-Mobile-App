@@ -88,7 +88,13 @@ const CategoriesScreen = () => {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const sidebarWidth = windowWidth * 0.24;
-  const cardWidth = Math.max(1, (windowWidth - spacing.lg * 2 - spacing.md * 3) / 4);
+  const catalogColumnGap = 8;
+  const catalogColumns = 4;
+  const catalogContentWidth = Math.max(1, windowWidth - spacing.lg * 2);
+  const cardWidth = Math.max(
+    1,
+    (catalogContentWidth - catalogColumnGap * (catalogColumns - 1)) / catalogColumns,
+  );
   const navigation = useNavigation<CategoryNavigation>();
   const route = useRoute<RouteProp<MainTabParamList, 'Categories'>>();
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
@@ -511,7 +517,7 @@ const CategoriesScreen = () => {
                 {[0, 1, 2].map(section => (
                   <View key={section} style={styles.catalogSection}>
                     <View style={styles.catalogHeadingSkeleton} />
-                    <View style={styles.catalogGrid}>
+                    <View style={styles.catalogRows}>
                       {[0, 1, 2, 3].map(card => <View key={card} style={[styles.subcategoryCatalogCard, { width: cardWidth }]}><View style={styles.catalogImageSkeleton} /><View style={styles.catalogNameSkeleton} /></View>)}
                     </View>
                   </View>
@@ -791,28 +797,44 @@ const CategoryCatalogSection = React.memo(({
   <View style={styles.catalogSection}>
     <Text style={styles.catalogHeading}>{category.name}</Text>
     {category.subcategories.length > 0 ? (
-      <View style={styles.catalogGrid}>
-        {category.subcategories.map(subcategory => (
-          <Pressable
-            key={subcategory._id}
-            style={[styles.subcategoryCatalogCard, { width: cardWidth }]}
-            onPress={() => onPress(subcategory)}
-            accessibilityRole="button"
-            accessibilityLabel={subcategory.name}
-          >
-            <View style={[styles.catalogImageContainer, styles.catalogImageContainerDark]}>
-              {subcategory.image && !failedImages.has(subcategory._id) ? (
-                <Image
-                  source={{ uri: subcategory.image }}
-                  style={styles.catalogImage}
-                  resizeMode="contain"
-                  onError={() => onImageError(subcategory._id)}
-                />
-              ) : <View style={styles.catalogImageFallback}><Text style={styles.catalogFallbackMark}>▧</Text></View>}
-            </View>
-            <Text style={styles.catalogSubcategoryName} numberOfLines={2} ellipsizeMode="tail">{subcategory.name}</Text>
-          </Pressable>
-        ))}
+      <View style={styles.catalogRows}>
+        {Array.from(
+          { length: Math.ceil(category.subcategories.length / 4) },
+          (_, rowIndex) => {
+            const rowItems = category.subcategories.slice(rowIndex * 4, rowIndex * 4 + 4);
+            return (
+              <View key={`${category._id}:row:${rowIndex}`} style={styles.catalogRow}>
+                {rowItems.map(subcategory => (
+                  <Pressable
+                    key={subcategory._id}
+                    style={[styles.subcategoryCatalogCard, { width: cardWidth }]}
+                    onPress={() => onPress(subcategory)}
+                    accessibilityRole="button"
+                    accessibilityLabel={subcategory.name}
+                  >
+                    <View style={styles.catalogImageContainer}>
+                      {subcategory.image && !failedImages.has(subcategory._id) ? (
+                        <Image
+                          source={{ uri: subcategory.image }}
+                          style={styles.catalogImage}
+                          resizeMode="contain"
+                          onError={() => onImageError(subcategory._id)}
+                        />
+                      ) : (
+                        <View style={styles.catalogImageFallback}>
+                          <Text style={styles.catalogFallbackMark}>▧</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.catalogSubcategoryName} numberOfLines={2} ellipsizeMode="tail">
+                      {subcategory.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            );
+          },
+        )}
       </View>
     ) : null}
   </View>
@@ -903,16 +925,16 @@ const createStyles = (colors: ThemeColors) =>
   overviewSearchHandle: { width: 8, height: 2, backgroundColor: colors.secondaryText, position: 'absolute' as const, right: -5, bottom: -2, transform: [{ rotate: '45deg' }] },
   searchPlaceholder: { ...typography.body2Regular, color: colors.secondaryText },
   overviewContent: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
-  catalogSection: { marginBottom: spacing.xl },
-  catalogHeading: { ...typography.heading2Bold, color: colors.text, marginBottom: spacing.md },
-  catalogGrid: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, justifyContent: 'space-between' as const, rowGap: spacing.md },
+  catalogSection: { marginBottom: spacing.xxl },
+  catalogHeading: { ...typography.heading3Bold, color: colors.text, fontSize: 20, fontWeight: '700' as const, marginBottom: 14 },
+  catalogRows: { gap: 14 },
+  catalogRow: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: 8 },
   subcategoryCatalogCard: { flexGrow: 0, flexShrink: 0, alignItems: 'center' as const },
-  catalogImageContainer: { width: '100%' as const, aspectRatio: 0.95, borderRadius: radius.lg, overflow: 'hidden' as const, backgroundColor: '#E7F9FC', alignItems: 'center' as const, justifyContent: 'center' as const },
-  catalogImageContainerDark: { backgroundColor: '#243538' },
+  catalogImageContainer: { width: '100%' as const, aspectRatio: 0.95, borderRadius: 13, overflow: 'hidden' as const, backgroundColor: '#E4F2F3', alignItems: 'center' as const, justifyContent: 'center' as const },
   catalogImage: { width: '84%' as const, height: '84%' as const },
   catalogImageFallback: { flex: 1, width: '100%' as const, alignItems: 'center' as const, justifyContent: 'center' as const },
   catalogFallbackMark: { fontSize: 28, color: colors.grey100 },
-  catalogSubcategoryName: { ...typography.captionRegular, color: colors.text, textAlign: 'center' as const, width: '100%' as const, minHeight: 34, marginTop: spacing.xs, lineHeight: 17 },
+  catalogSubcategoryName: { ...typography.captionRegular, color: colors.text, textAlign: 'center' as const, width: '100%' as const, marginTop: 6, lineHeight: 18, includeFontPadding: true },
   catalogHeadingSkeleton: { width: '55%' as const, height: 24, borderRadius: radius.sm, backgroundColor: colors.grey50, marginBottom: spacing.md },
   catalogImageSkeleton: { width: '100%' as const, aspectRatio: 0.95, borderRadius: radius.lg, backgroundColor: colors.grey50 },
   catalogNameSkeleton: { width: '80%' as const, height: 13, borderRadius: radius.sm, backgroundColor: colors.grey50, marginTop: spacing.sm },
