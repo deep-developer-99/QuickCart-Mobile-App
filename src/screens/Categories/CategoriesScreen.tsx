@@ -926,7 +926,7 @@ const createStyles = (colors: ThemeColors) =>
   searchPlaceholder: { ...typography.body2Regular, color: colors.secondaryText },
   overviewContent: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
   catalogSection: { marginBottom: spacing.xxl },
-  catalogHeading: { ...typography.heading3Bold, color: colors.text, fontSize: 20, fontWeight: '700' as const, marginBottom: 14 },
+  catalogHeading: { ...typography.heading3Bold, color: colors.text, fontSize: 20, fontWeight: '700' as const, marginBottom: 16 },
   catalogRows: { gap: 14 },
   catalogRow: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: 8 },
   subcategoryCatalogCard: { flexGrow: 0, flexShrink: 0, alignItems: 'center' as const },
