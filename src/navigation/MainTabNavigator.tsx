@@ -91,13 +91,7 @@ const MainTabNavigator = () => {
         tabBarLabelPosition: 'below-icon',
         tabBarItemStyle: styles.tabItem,
         tabBarLabelStyle: styles.tabBarLabel,
-        tabBarStyle: [
-          styles.tabBar,
-          {
-            height: 58 + insets.bottom,
-            paddingBottom: 4 + insets.bottom,
-          },
-        ],
+        tabBarStyle: [styles.tabBar, { height: 58 + insets.bottom, paddingBottom: 4 + insets.bottom }],
       }}
     >
       <Tab.Screen
@@ -116,10 +110,11 @@ const MainTabNavigator = () => {
       <Tab.Screen
         name="Wishlist"
         component={WishlistScreen}
-        options={{
+        options={({ route }) => ({
           tabBarLabel: t('tabs.wishlist'),
           tabBarIcon: renderWishlistIcon,
-        }}
+          tabBarStyle: route.name === 'Wishlist' ? { display: 'none' } : [styles.tabBar, { height: 58 + insets.bottom, paddingBottom: 4 + insets.bottom }],
+        })}
       />
       <Tab.Screen
         name="Profile"
