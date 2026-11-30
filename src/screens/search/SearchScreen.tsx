@@ -16,9 +16,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {RouteProp} from '@react-navigation/native';
 import {
   useGetCategoriesQuery,
+  useGetMobileSearchSectionsQuery,
   useGetProductsQuery,
   type ProductResponse,
 } from '../../api/quickCartApi';
@@ -78,7 +80,7 @@ const SearchScreen = () => {
   const { t } = useTranslation();
   const styles = useStyles();
   const { theme } = useTheme();
-  const navigation = useNavigation<any>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const route = useRoute<RouteProp<RootStackParamList, 'Search'>>();
   const initialCategoryId = route.params?.categoryId as string | undefined;
   const scopedFilters = useMemo<ProductFilters>(
@@ -145,6 +147,8 @@ const SearchScreen = () => {
     filters.maxPrice.trim() !== '' ||
     filters.inStock ||
     filters.sort !== null;
+  const showMobileSearchSections = !searchText.trim() && !hasActiveFilters;
+  const { data: mobileSearchSections } = useGetMobileSearchSectionsQuery(undefined, { skip: !showMobileSearchSections });
 
   const {
     data: productResponse,
@@ -359,6 +363,51 @@ const SearchScreen = () => {
               <Text style={styles.emptyRecentText}>{t('ui.search.noRecentSearches')}</Text>
             </View>
           )}
+
+          {mobileSearchSections?.success && mobileSearchSections.data.length > 0 ? (
+            <View style={styles.featuredSections}>
+              {mobileSearchSections.data.map(section => (
+                <View key={section._id} style={styles.featuredSection}>
+                  <View style={styles.featuredSectionHeader}>
+                    <Text style={styles.featuredSectionTitle}>{section.subCategoryName}</Text>
+                    <Pressable
+                      onPress={() => navigation.push('MainTabs', {
+                        screen: 'Categories',
+                        params: { categoryId: section.categoryId, subcategoryId: section.subCategoryId },
+                      })}
+                      accessibilityRole="button"
+                      accessibilityLabel={`See all ${section.subCategoryName}`}
+                      style={styles.featuredSeeAll}
+                    >
+                      <Text style={styles.featuredSeeAllText}>See all</Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.productGrid}>
+                    {section.products.slice(0, 3).map(product => {
+                      const cardVariant = lowestPricedVariant(product.variants);
+                      const sellingPrice = variantSellingPrice(cardVariant);
+                      return (
+                        <View key={product._id} style={styles.productCard}>
+                          <View style={styles.productImageContainer}>
+                            <Pressable style={styles.productImagePressable} onPress={() => navigation.navigate('ProductDetails', { product })}>
+                              {product.image ? <Image source={{ uri: product.image }} style={styles.productImage} resizeMode="cover" /> : <View style={styles.productFallback}><Text style={styles.productFallbackEmoji}>{productEmoji(product.name)}</Text></View>}
+                            </Pressable>
+                            <WishlistHeartButton product={product} buttonStyle={styles.heartButton} heartStyle={styles.heartText} addLabel={t('ui.product.addToWishlist', { name: product.name })} removeLabel={t('ui.common.removeFromWishlist', { name: product.name })} />
+                          </View>
+                          <Pressable onPress={() => navigation.navigate('ProductDetails', { product })}>
+                            <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
+                            <Text style={styles.productPrice}>₹{sellingPrice.toFixed(2)}</Text>
+                            {hasVariantDiscount(cardVariant) ? <Text style={styles.originalPrice}>₹{cardVariant.price.toFixed(2)} ({variantDiscountPercentage(cardVariant)}% off)</Text> : null}
+                          </Pressable>
+                          <View style={styles.cartControl}><CartQuantityControl productId={product._id} productName={product.name} productImage={product.image} stock={cardVariant?.stock} variants={product.variants} compact /></View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </ScrollView>
       ) : (
         <ScrollView
@@ -730,6 +779,17 @@ const createStyles = (colors: ThemeColors) =>
       ...typography.captionRegular,
       color: colors.secondaryText,
     },
+    featuredSections: { marginTop: 26, paddingHorizontal: spacing.lg },
+    featuredSection: { marginBottom: spacing.xl },
+    featuredSectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: spacing.md,
+    },
+    featuredSectionTitle: { ...typography.heading3Bold, color: colors.text, flex: 1 },
+    featuredSeeAll: { paddingVertical: 6, paddingLeft: spacing.md },
+    featuredSeeAllText: { ...typography.captionSemiBold, color: colors.cyan },
     resultsContent: {
       paddingHorizontal: spacing.lg,
       paddingTop: 24,

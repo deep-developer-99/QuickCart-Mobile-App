@@ -115,6 +115,16 @@ export interface MobileNavigationItem {
   displayOrder: number;
 }
 
+export interface MobileSearchSection {
+  _id: string;
+  subCategoryId: string;
+  subCategoryName: string;
+  categoryId: string;
+  categoryName: string;
+  displayOrder: number;
+  products: ProductResponse['data'];
+}
+
 export interface BannerResponse {
   success: boolean;
   data?: Banner[] | { banners?: Banner[] };
@@ -412,6 +422,10 @@ export const quickCartApi = createApi({
     getMobileCategoryNavigation: builder.query<{ success: boolean; data: MobileNavigationItem[] }, void>({
       query: () => '/mobile-category-navigation',
       providesTags: ['MobileNavigation'],
+    }),
+
+    getMobileSearchSections: builder.query<{ success: boolean; data: MobileSearchSection[] }, void>({
+      query: () => '/mobile-search-sections',
     }),
 
     getSubcategories: builder.query<{ success: boolean; data: Subcategory[] }, string>({
@@ -740,6 +754,7 @@ export const {
   useGetCategoriesQuery,
   useGetCategoryCatalogQuery,
   useGetMobileCategoryNavigationQuery,
+  useGetMobileSearchSectionsQuery,
   useGetSubcategoriesQuery,
   useGetSearchSuggestionsQuery,
   useGetBannersQuery,
