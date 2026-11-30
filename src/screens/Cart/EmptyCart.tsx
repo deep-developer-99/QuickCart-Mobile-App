@@ -8,9 +8,9 @@ import {
 } from 'react-native';
 import {
   useNavigation,
-  NavigationProp,
-  ParamListBase,
 } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { RootStackParamList } from '../../navigation/RootNavigator';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
 
 import { radius, spacing, typography, useTheme } from '../../theme';
@@ -140,7 +140,7 @@ const EmptyCartIllustration = () => (
 const EmptyCart = () => {
   const styles = useStyles();
   const { t } = useTranslation();
-  const navigation = useNavigation<NavigationProp<ParamListBase>>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   return (
     <View style={styles.container}>
@@ -156,7 +156,7 @@ const EmptyCart = () => {
 
       <Pressable
         style={styles.button}
-        onPress={() => navigation.navigate('Categories')}
+        onPress={() => navigation.navigate('MainTabs', { screen: 'Categories', params: { showOverview: true } })}
       >
         <Text style={styles.buttonText}>{t('ui.cart.exploreCategories')}</Text>
       </Pressable>

@@ -50,6 +50,18 @@ export interface CategoryResponse {
   }>;
 }
 
+export interface CategoryCatalogItem {
+  _id: string;
+  name: string;
+  image?: string;
+  subcategories: Subcategory[];
+}
+
+export interface CategoryCatalogResponse {
+  success: boolean;
+  data: CategoryCatalogItem[];
+}
+
 export interface ProductResponse {
   success: boolean;
   data: Array<{
@@ -391,6 +403,12 @@ export const quickCartApi = createApi({
       providesTags: ['Categories'],
     }),
 
+    getCategoryCatalog: builder.query<CategoryCatalogResponse, void>({
+      query: () => ({ url: '/categories/catalog', method: 'GET' }),
+      providesTags: ['Categories'],
+      keepUnusedDataFor: 300,
+    }),
+
     getMobileCategoryNavigation: builder.query<{ success: boolean; data: MobileNavigationItem[] }, void>({
       query: () => '/mobile-category-navigation',
       providesTags: ['MobileNavigation'],
@@ -720,6 +738,7 @@ export const {
   useRegisterFcmTokenMutation,
   useRemoveFcmTokenMutation,
   useGetCategoriesQuery,
+  useGetCategoryCatalogQuery,
   useGetMobileCategoryNavigationQuery,
   useGetSubcategoriesQuery,
   useGetSearchSuggestionsQuery,

@@ -17,9 +17,8 @@ import {
 } from 'react-native';
 import {
   useNavigation,
-  NavigationProp,
-  ParamListBase,
 } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useDispatch, useSelector, useStore } from 'react-redux';
@@ -35,6 +34,7 @@ import ProductVariantBottomSheet from '../../components/ProductVariantBottomShee
 import { useWishlistActions } from '../../hooks/useWishlistActions';
 import { moveCartLineToWishlist } from './moveCartLineToWishlist';
 import type { RootState, AppDispatch } from '../../store/store';
+import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { decrementCartLine, incrementCartLine, removeCartLine } from '../../store/slices/cartSlice';
 import { radius, spacing, typography, useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
@@ -45,7 +45,7 @@ const CartScreen = () => {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   const styles = useStyles();
-  const navigation = useNavigation<NavigationProp<ParamListBase>>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { t } = useTranslation();
 
   const dispatch = useDispatch<AppDispatch>();
@@ -237,7 +237,7 @@ const CartScreen = () => {
             if (navigation.canGoBack()) {
               navigation.goBack();
             } else {
-              navigation.navigate('Home');
+              navigation.navigate('MainTabs', { screen: 'Home' });
             }
           }}
         />

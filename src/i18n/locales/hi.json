@@ -215,7 +215,9 @@
       "sortZA": "ज्ञ से अ",
       "sort": "क्रमबद्ध करें",
       "retry": "पुनः प्रयास करें",
-      "noSubcategories": "कोई उपश्रेणी नहीं"
+      "noSubcategories": "कोई उपश्रेणी नहीं",
+      "catalogEmptyTitle": "कोई श्रेणियां उपलब्ध नहीं हैं",
+      "catalogEmptyDescription": "कृपया बाद में फिर देखें।"
     },
     "search": {
       "recentSearches": "हाल की खोजें",

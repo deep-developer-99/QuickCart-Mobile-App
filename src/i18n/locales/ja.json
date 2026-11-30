@@ -215,7 +215,9 @@
       "sortZA": "Z-A",
       "sort": "並べ替え",
       "retry": "再試行",
-      "noSubcategories": "サブカテゴリがありません"
+      "noSubcategories": "サブカテゴリがありません",
+      "catalogEmptyTitle": "利用できるカテゴリがありません",
+      "catalogEmptyDescription": "しばらくしてからもう一度ご確認ください。"
     },
     "search": {
       "recentSearches": "最近の検索",

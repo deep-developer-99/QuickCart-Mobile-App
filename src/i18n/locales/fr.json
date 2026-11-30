@@ -215,7 +215,9 @@
       "sortZA": "Z-A",
       "sort": "Trier",
       "retry": "Réessayer",
-      "noSubcategories": "Aucune sous-catégorie"
+      "noSubcategories": "Aucune sous-catégorie",
+      "catalogEmptyTitle": "Aucune catégorie disponible",
+      "catalogEmptyDescription": "Veuillez revenir plus tard."
     },
     "search": {
       "recentSearches": "RECHERCHES RÉCENTES",

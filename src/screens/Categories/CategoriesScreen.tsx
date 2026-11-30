@@ -5,23 +5,31 @@ import {
   useFocusEffect,
   useNavigation,
   useRoute,
+  type RouteProp,
 } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { CompositeNavigationProp } from '@react-navigation/native';
 import {
   ActivityIndicator,
+  Alert,
   BackHandler,
   FlatList,
   Image,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
+  StatusBar,
   View,
   StyleSheet,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSelector } from 'react-redux';
 import {
-  useGetCategoriesQuery,
+  useGetCategoryCatalogQuery,
+  useGetSearchSuggestionsQuery,
   useGetSubcategoriesQuery,
   useLazyGetProductsQuery,
 } from '../../api/quickCartApi';
@@ -36,7 +44,13 @@ import type { CartProduct } from '../../store/slices/cartSlice';
 import { radius, spacing, typography, useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import type { Subcategory } from '../../api/quickCartApi';
+import type { CategoryCatalogItem } from '../../api/quickCartApi';
 import { appendUniqueProducts, buildCategoryProductQuery, CATEGORY_PRODUCT_PAGE_SIZE } from '../../utils/categoryBrowsing';
+import { getCurrentLocation, requestLocationPermission, reverseGeocodeCoordinates } from '../../services/locationService';
+import type { RootStackParamList } from '../../navigation/RootNavigator';
+import type { MainTabParamList } from '../../navigation/MainTabNavigator';
+import VoiceSearchButton from '../../components/VoiceSearchButton';
+import VoiceSearchModal from '../../components/VoiceSearchModal';
 
 interface Category {
   _id: string;
@@ -44,25 +58,17 @@ interface Category {
   image?: string;
 }
 
+type CategoryNavigation = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Categories'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
+
 interface Product extends CartProduct {
   category?: string | { _id: string; name: string };
   subCategory?: string | { _id: string; name: string; image?: string };
 }
 
 type SortOption = 'priceLow' | 'priceHigh' | 'az' | 'za' | null;
-
-const categoryEmoji: Record<string, string> = {
-  electronics: '📱',
-  fashion: '👜',
-  furniture: '🛋️',
-  industrial: '🚗',
-  'home decor': '🎁',
-  health: '🩺',
-  'construction & real estate': '🏠',
-  'construction & real state': '🏠',
-  'fabrication service': '📏',
-  'electrical equipment': '🔌',
-};
 
 const productEmoji = (name: string) => {
   const value = name.toLowerCase();
@@ -77,22 +83,53 @@ const productEmoji = (name: string) => {
 
 const CategoriesScreen = () => {
   const { t } = useTranslation();
-  const { theme } = useTheme();
+  const { theme, mode } = useTheme();
   const styles = useStyles();
+  const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const sidebarWidth = windowWidth * 0.24;
-  const navigation = useNavigation<any>();
-  const route = useRoute<any>();
+  const cardWidth = Math.max(1, (windowWidth - spacing.lg * 2 - spacing.md * 3) / 4);
+  const navigation = useNavigation<CategoryNavigation>();
+  const route = useRoute<RouteProp<MainTabParamList, 'Categories'>>();
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
     null,
   );
   const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchText, setSearchText] = useState('');
+  const [currentLocation, setCurrentLocation] = useState<string | null>(null);
+  const [isLocating, setIsLocating] = useState(false);
+  const detectCurrentLocation = React.useCallback(async () => {
+    if (isLocating) return;
+    setIsLocating(true);
+    let unavailable = false;
+    try {
+      if (!(await requestLocationPermission())) {
+        unavailable = true;
+      } else {
+        const coordinates = await getCurrentLocation();
+        const label = await reverseGeocodeCoordinates(coordinates.latitude, coordinates.longitude);
+        setCurrentLocation(label || null);
+      }
+    } catch (error) {
+      console.warn('Location lookup failed:', error);
+      unavailable = true;
+    } finally {
+      setIsLocating(false);
+    }
+    if (unavailable) Alert.alert(t('home.locationError'), t('home.locationErrorMessage'));
+  }, [isLocating, t]);
+  const openVoiceSearch = React.useCallback(() => setVoiceSearchOpen(true), []);
+  const closeVoiceSearch = React.useCallback(() => setVoiceSearchOpen(false), []);
+  const submitVoiceSearch = React.useCallback((query: string) => {
+    setVoiceSearchOpen(false);
+    navigation.navigate('Search', { voiceSearchQuery: query, voiceSearchRequestId: `${Date.now()}-${Math.random()}` });
+  }, [navigation]);
   const [filterOpen, setFilterOpen] = useState(false);
   const [sort, setSort] = useState<SortOption>(null);
   const [draftSort, setDraftSort] = useState<SortOption>(null);
   const [showCartToast, setShowCartToast] = useState(false);
+  const [voiceSearchOpen, setVoiceSearchOpen] = useState(false);
   const cartToastTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
   const productsListRef = useRef<FlatList<Product>>(null);
   const productRequestId = useRef(0);
@@ -105,9 +142,17 @@ const CategoriesScreen = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [productsError, setProductsError] = useState(false);
   const [productRetryCount, setProductRetryCount] = useState(0);
+  const [failedSubcategoryImages, setFailedSubcategoryImages] = useState<Set<string>>(() => new Set());
+  const loadedRouteSelection = useRef<string | null>(null);
 
-  const { data: categoryResponse, isLoading: categoriesLoading } =
-    useGetCategoriesQuery();
+  const {
+    data: catalogResponse,
+    isLoading: catalogLoading,
+    isFetching: catalogFetching,
+    isError: catalogError,
+    refetch: refetchCatalog,
+  } = useGetCategoryCatalogQuery();
+  const refreshCatalog = React.useCallback(() => { refetchCatalog(); }, [refetchCatalog]);
   const {
     currentData: subcategoryResponse,
     isFetching: subcategoriesFetching,
@@ -125,52 +170,100 @@ const CategoriesScreen = () => {
     if (cartToastTimeout.current) clearTimeout(cartToastTimeout.current);
     cartToastTimeout.current = setTimeout(() => setShowCartToast(false), 2800);
   };
+  const onCatalogImageError = React.useCallback((subcategoryId: string) => {
+    setFailedSubcategoryImages(current => {
+      if (current.has(subcategoryId)) return current;
+      const next = new Set(current);
+      next.add(subcategoryId);
+      return next;
+    });
+  }, []);
+  const handleCatalogSubcategoryPress = React.useCallback((subcategory: Subcategory) => {
+    const parentCategoryId = typeof subcategory.parentCategory === 'string'
+      ? subcategory.parentCategory
+      : subcategory.parentCategory?._id;
+    if (!parentCategoryId) return;
+    navigation.navigate('Categories', {
+      categoryId: parentCategoryId,
+      subcategoryId: subcategory._id,
+    });
+  }, [navigation]);
 
-  const categories = useMemo<Category[]>(
-    () => (Array.isArray(categoryResponse?.data) ? categoryResponse.data : []),
-    [categoryResponse],
+  const catalog = useMemo<CategoryCatalogItem[]>(
+    () => Array.isArray(catalogResponse?.data) ? catalogResponse.data : [],
+    [catalogResponse],
   );
-  const subcategories = useMemo<Subcategory[]>(
-    () => Array.isArray(subcategoryResponse?.data) ? subcategoryResponse.data : [],
-    [subcategoryResponse],
-  );
+  const catalogStrings = {
+    loadErrorTitle: t('ui.categories.loadErrorTitle'),
+    loadErrorDescription: t('ui.categories.loadErrorDescription'),
+    retry: t('ui.categories.retry'),
+    emptyTitle: t('ui.categories.catalogEmptyTitle'),
+    emptyDescription: t('ui.categories.catalogEmptyDescription'),
+  };
+  const categories = catalog;
+  const subcategories = useMemo<Subcategory[]>(() => {
+    const catalogCategory = selectedCategory
+      ? catalog.find(category => category._id === selectedCategory._id)
+      : undefined;
+    return catalogCategory?.subcategories ??
+      (Array.isArray(subcategoryResponse?.data) ? subcategoryResponse.data : []);
+  }, [catalog, selectedCategory, subcategoryResponse]);
   const selectedSubcategory = subcategories.find(
     item => item._id === selectedSubcategoryId,
   ) ?? null;
   const selectedCategoryId = selectedCategory?._id;
   const selectedSubcategoryQueryId = selectedSubcategory?._id;
+  const catalogHasSelectedCategory = Boolean(
+    selectedCategory && catalog.some(category => category._id === selectedCategory._id),
+  );
   const productQueryReady = Boolean(
     selectedCategory &&
-    !subcategoriesFetching &&
+    (catalogHasSelectedCategory || !subcategoriesFetching) &&
     !subcategoriesError &&
     (subcategories.length === 0 || selectedSubcategory),
   );
   const productRequestKey = selectedCategory
     ? `${selectedCategory._id}:${selectedSubcategory?._id ?? 'all'}:${sort ?? 'default'}`
     : '';
+  const selectedCategoryHasCatalogData = Boolean(
+    selectedCategory && catalog.some(category => category._id === selectedCategory._id),
+  );
 
-  const routeCategoryId = route.params?.categoryId as string | undefined;
+  const routeCategoryId = route.params?.categoryId;
+  const routeSubcategoryId = route.params?.subcategoryId;
+  const showOverview = route.params?.showOverview;
 
   useEffect(() => {
     if (!routeCategoryId) return;
 
+    const selectionKey = `${routeCategoryId}:${routeSubcategoryId ?? ''}`;
+    if (loadedRouteSelection.current === selectionKey) return;
     const category = categories.find(item => item._id === routeCategoryId);
     if (!category) return;
 
+    loadedRouteSelection.current = selectionKey;
     setSelectedCategory(category);
-    setSelectedSubcategoryId(null);
+    setSelectedSubcategoryId(routeSubcategoryId ?? null);
     setSort(null);
-    navigation.setParams({ categoryId: undefined });
-  }, [categories, navigation, routeCategoryId]);
+    navigation.setParams({ categoryId: undefined, subcategoryId: undefined });
+  }, [categories, navigation, routeCategoryId, routeSubcategoryId]);
 
   useEffect(() => {
-    if (!selectedCategory || subcategoriesFetching || subcategoriesError) return;
+    if (!showOverview) return;
+    loadedRouteSelection.current = null;
+    setSelectedCategory(null);
+    setSelectedSubcategoryId(null);
+    setSearchText('');
+    setSort(null);
+    navigation.setParams({ showOverview: undefined });
+  }, [navigation, showOverview]);
+
+  useEffect(() => {
+    if (!selectedCategory || selectedSubcategoryId || subcategoriesFetching || subcategoriesError) return;
     setSelectedSubcategoryId(current =>
-      current && subcategories.some(item => item._id === current)
-        ? current
-        : subcategories[0]?._id ?? null,
+      current ?? subcategories[0]?._id ?? null,
     );
-  }, [selectedCategory, subcategories, subcategoriesError, subcategoriesFetching]);
+  }, [selectedCategory, selectedSubcategoryId, subcategories, subcategoriesError, subcategoriesFetching]);
 
   useEffect(
     () => () => {
@@ -181,6 +274,7 @@ const CategoriesScreen = () => {
 
   useFocusEffect(
     React.useCallback(() => {
+      const initialSubcategoryId = route.params?.subcategoryId;
       const subscription = BackHandler.addEventListener(
         'hardwareBackPress',
         () => {
@@ -190,6 +284,10 @@ const CategoriesScreen = () => {
           }
 
           if (selectedCategory) {
+            if (initialSubcategoryId) {
+              navigation.setParams({ categoryId: undefined, subcategoryId: undefined });
+              return false;
+            }
             setSelectedCategory(null);
             setSelectedSubcategoryId(null);
             setSearchText('');
@@ -203,7 +301,7 @@ const CategoriesScreen = () => {
       );
 
       return () => subscription.remove();
-    }, [searchOpen, selectedCategory]),
+    }, [navigation, route.params?.subcategoryId, searchOpen, selectedCategory]),
   );
 
   const [loadedProductKey, setLoadedProductKey] = useState('');
@@ -222,6 +320,16 @@ const CategoriesScreen = () => {
 
     if (!selectedCategoryId) {
       setProductsLoading(false);
+      return undefined;
+    }
+    if (!selectedCategoryHasCatalogData && catalogLoading && !catalogError) {
+      setProductsLoading(true);
+      return undefined;
+    }
+    if (catalogError && !selectedCategoryHasCatalogData) {
+      setProductsLoading(false);
+      setProductsError(true);
+      setLoadedProductKey(productRequestKey);
       return undefined;
     }
     if (!productQueryReady) {
@@ -255,7 +363,7 @@ const CategoriesScreen = () => {
       request.abort();
       if (requestId === productRequestId.current) productRequestId.current += 1;
     };
-  }, [fetchProducts, productQueryReady, productRequestKey, productRetryCount, selectedCategoryId, selectedSubcategoryQueryId, sort, subcategoriesError]);
+  }, [catalogError, catalogLoading, fetchProducts, productQueryReady, productRequestKey, productRetryCount, selectedCategoryHasCatalogData, selectedCategoryId, selectedSubcategoryQueryId, sort, subcategoriesError]);
 
   const loadNextPage = React.useCallback(() => {
     if (!productQueryReady || !selectedCategoryId || !hasNextPage || productsLoading || loadingMore || pageRequestLock.current) return;
@@ -368,51 +476,72 @@ const CategoriesScreen = () => {
   if (!selectedCategory) {
     return (
       <SafeAreaView edges={['top']} style={styles.safeArea}>
+        <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
         <View style={styles.container}>
-          <Header
-            title={t('tabs.categories')}
-            onBack={() => {
-              if (navigation.canGoBack()) navigation.goBack();
-            }}
-          />
-          {categoriesLoading ? (
-            <View style={styles.categoryGrid}>
-              {Array.from({ length: 6 }, (_, index) => <View key={index} style={styles.categoryTileSkeleton} />)}
+          <ScrollView
+            stickyHeaderIndices={[1]}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 100) }}
+            refreshControl={<RefreshControl refreshing={catalogFetching} onRefresh={refreshCatalog} tintColor={theme.colors.cyan} colors={[theme.colors.cyan]} />}
+          >
+            <View style={styles.overviewHeader}>
+              <View style={styles.overviewBrandRow}>
+                <QuickCartWordmark textStyle={styles.overviewBrand} markSize={29} />
+              </View>
+              <Pressable style={styles.overviewLocationRow} onPress={detectCurrentLocation} disabled={isLocating} accessibilityRole="button" accessibilityLabel={t('home.detectLocation')}>
+                <Text style={styles.overviewLocationPin}>📍</Text>
+                <View style={styles.overviewLocationCopy}>
+                  <Text style={styles.overviewLocationLabel}>{t('home.deliverTo')}</Text>
+                  <Text style={styles.overviewLocationValue} numberOfLines={1}>{isLocating ? t('home.detectingLocation') : currentLocation || t('home.currentLocation')}</Text>
+                </View>
+                {isLocating ? <ActivityIndicator size="small" color={theme.colors.cyan} /> : <Text style={styles.overviewLocationChevron}>⌄</Text>}
+              </Pressable>
             </View>
-          ) : (
-            <ScrollView
-              contentContainerStyle={styles.categoryGrid}
-              showsVerticalScrollIndicator={false}
-            >
-              {categories.map(category => (
-                <Pressable
-                  key={category._id}
-                  style={styles.categoryTile}
-                  onPress={() => {
-                    setSelectedCategory(category);
-                    setSelectedSubcategoryId(null);
-                    setSearchText('');
-                    setSort(null);
-                  }}
-                >
-                  {category.image ? (
-                    <Image
-                      source={{ uri: category.image }}
-                      style={styles.categoryImage}
-                      resizeMode="contain"
-                    />
-                  ) : (
-                    <Text style={styles.categoryEmoji}>
-                      {categoryEmoji[category.name.toLowerCase()] ?? '🛍️'}
-                    </Text>
-                  )}
-                  <Text style={styles.categoryName} numberOfLines={2}>
-                    {category.name}
-                  </Text>
+            <View style={styles.overviewStickySearch}>
+              <View style={styles.overviewSearchField}>
+                <Pressable style={styles.overviewSearchTextArea} onPress={() => navigation.navigate('Search')} accessibilityRole="button" accessibilityLabel={t('ui.common.searchPlaceholder')}>
+                  <View style={styles.overviewSearchIcon}><View style={styles.overviewSearchHandle} /></View>
+                  <CatalogSearchHint />
                 </Pressable>
-              ))}
-            </ScrollView>
-          )}
+                <VoiceSearchButton onPress={openVoiceSearch} accessibilityLabel={t('ui.search.voice.open')} />
+              </View>
+            </View>
+            {catalogLoading ? (
+              <View style={styles.overviewContent}>
+                {[0, 1, 2].map(section => (
+                  <View key={section} style={styles.catalogSection}>
+                    <View style={styles.catalogHeadingSkeleton} />
+                    <View style={styles.catalogGrid}>
+                      {[0, 1, 2, 3].map(card => <View key={card} style={[styles.subcategoryCatalogCard, { width: cardWidth }]}><View style={styles.catalogImageSkeleton} /><View style={styles.catalogNameSkeleton} /></View>)}
+                    </View>
+                  </View>
+                ))}
+              </View>
+            ) : catalogError && catalog.length === 0 ? (
+              <View style={styles.catalogState}>
+                <Text style={styles.catalogStateTitle}>{catalogStrings.loadErrorTitle}</Text>
+                <Text style={styles.catalogStateDescription}>{catalogStrings.loadErrorDescription}</Text>
+                <Pressable style={styles.catalogRetryButton} onPress={refreshCatalog} accessibilityRole="button"><Text style={styles.catalogRetryText}>{catalogStrings.retry}</Text></Pressable>
+              </View>
+            ) : catalog.length === 0 ? (
+              <View style={styles.catalogState}><Text style={styles.catalogStateTitle}>{catalogStrings.emptyTitle}</Text><Text style={styles.catalogStateDescription}>{catalogStrings.emptyDescription}</Text></View>
+            ) : (
+              <View style={styles.overviewContent}>
+                {catalog.map(category => (
+                  <CategoryCatalogSection
+                    key={category._id}
+                    category={category}
+                    cardWidth={cardWidth}
+                    styles={styles}
+                    failedImages={failedSubcategoryImages}
+                    onImageError={onCatalogImageError}
+                    onPress={handleCatalogSubcategoryPress}
+                  />
+                ))}
+              </View>
+            )}
+          </ScrollView>
+          <VoiceSearchModal visible={voiceSearchOpen} onDismiss={closeVoiceSearch} onResult={submitVoiceSearch} />
         </View>
       </SafeAreaView>
     );
@@ -420,6 +549,7 @@ const CategoriesScreen = () => {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
+      <StatusBar barStyle={mode === 'dark' ? 'light-content' : 'dark-content'} />
       <View style={styles.container}>
         <Header
           title={selectedCategory.name}
@@ -619,6 +749,75 @@ const Header = ({
   );
 };
 
+type CatalogStyles = ReturnType<typeof createStyles>;
+
+const CatalogSearchHint = () => {
+  const { t } = useTranslation();
+  const styles = useStyles();
+  const { data } = useGetSearchSuggestionsQuery(undefined, { refetchOnMountOrArgChange: 30 });
+  const phrases = useMemo(() => {
+    if (!data?.data.isEnabled || !Array.isArray(data.data.suggestions)) return [];
+    const seen = new Set<string>();
+    return data.data.suggestions.flatMap(entry => {
+      if (typeof entry?.phrase !== 'string' || entry.isActive === false) return [];
+      const phrase = entry.phrase.trim().replace(/^(?:search\s+for(?:\s+|$))+/i, '').replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, '').trim();
+      const key = phrase.normalize('NFC').toLowerCase();
+      if (!key || /^(undefined|null|ui\.[\w.]+)$/.test(key) || seen.has(key)) return [];
+      seen.add(key);
+      return [phrase];
+    });
+  }, [data]);
+  const label = phrases.length > 0
+    ? `${t('ui.common.searchPlaceholder')} “${phrases[0]}”`
+    : t('ui.common.searchPlaceholder');
+  return <Text numberOfLines={1} style={styles.searchPlaceholder}>{label}</Text>;
+};
+
+const CategoryCatalogSection = React.memo(({
+  category,
+  cardWidth,
+  styles,
+  failedImages,
+  onImageError,
+  onPress,
+}: {
+  category: CategoryCatalogItem;
+  cardWidth: number;
+  styles: CatalogStyles;
+  failedImages: Set<string>;
+  onImageError: (subcategoryId: string) => void;
+  onPress: (subcategory: Subcategory) => void;
+}) => (
+  <View style={styles.catalogSection}>
+    <Text style={styles.catalogHeading}>{category.name}</Text>
+    {category.subcategories.length > 0 ? (
+      <View style={styles.catalogGrid}>
+        {category.subcategories.map(subcategory => (
+          <Pressable
+            key={subcategory._id}
+            style={[styles.subcategoryCatalogCard, { width: cardWidth }]}
+            onPress={() => onPress(subcategory)}
+            accessibilityRole="button"
+            accessibilityLabel={subcategory.name}
+          >
+            <View style={[styles.catalogImageContainer, styles.catalogImageContainerDark]}>
+              {subcategory.image && !failedImages.has(subcategory._id) ? (
+                <Image
+                  source={{ uri: subcategory.image }}
+                  style={styles.catalogImage}
+                  resizeMode="contain"
+                  onError={() => onImageError(subcategory._id)}
+                />
+              ) : <View style={styles.catalogImageFallback}><Text style={styles.catalogFallbackMark}>▧</Text></View>}
+            </View>
+            <Text style={styles.catalogSubcategoryName} numberOfLines={2} ellipsizeMode="tail">{subcategory.name}</Text>
+          </Pressable>
+        ))}
+      </View>
+    ) : null}
+  </View>
+));
+
 const FilterModal = ({
   visible,
   value,
@@ -688,6 +887,40 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: 'transparent',
     },
     container: { flex: 1, backgroundColor: colors.background },
+  overviewHeader: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.xs },
+  overviewBrandRow: { minHeight: 35, justifyContent: 'center' as const },
+  overviewBrand: { ...typography.heading3Bold, color: colors.text },
+  overviewLocationRow: { minHeight: 48, flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.sm },
+  overviewLocationPin: { fontSize: 18 },
+  overviewLocationCopy: { flex: 1, minWidth: 0 },
+  overviewLocationLabel: { ...typography.captionRegular, color: colors.secondaryText },
+  overviewLocationValue: { ...typography.body2Medium, color: colors.text },
+  overviewLocationChevron: { fontSize: 19, color: colors.secondaryText, paddingHorizontal: spacing.xs },
+  overviewStickySearch: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, backgroundColor: colors.background, zIndex: 3 },
+  overviewSearchField: { height: 48, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row' as const, alignItems: 'center' as const, paddingHorizontal: spacing.md, gap: spacing.md },
+  overviewSearchTextArea: { flex: 1, minWidth: 0, height: '100%' as const, flexDirection: 'row' as const, alignItems: 'center' as const, gap: spacing.md },
+  overviewSearchIcon: { width: 25, height: 25, borderWidth: 2, borderColor: colors.secondaryText, borderRadius: 14, alignItems: 'center' as const, justifyContent: 'center' as const },
+  overviewSearchHandle: { width: 8, height: 2, backgroundColor: colors.secondaryText, position: 'absolute' as const, right: -5, bottom: -2, transform: [{ rotate: '45deg' }] },
+  searchPlaceholder: { ...typography.body2Regular, color: colors.secondaryText },
+  overviewContent: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
+  catalogSection: { marginBottom: spacing.xl },
+  catalogHeading: { ...typography.heading2Bold, color: colors.text, marginBottom: spacing.md },
+  catalogGrid: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, justifyContent: 'space-between' as const, rowGap: spacing.md },
+  subcategoryCatalogCard: { flexGrow: 0, flexShrink: 0, alignItems: 'center' as const },
+  catalogImageContainer: { width: '100%' as const, aspectRatio: 0.95, borderRadius: radius.lg, overflow: 'hidden' as const, backgroundColor: '#E7F9FC', alignItems: 'center' as const, justifyContent: 'center' as const },
+  catalogImageContainerDark: { backgroundColor: '#243538' },
+  catalogImage: { width: '84%' as const, height: '84%' as const },
+  catalogImageFallback: { flex: 1, width: '100%' as const, alignItems: 'center' as const, justifyContent: 'center' as const },
+  catalogFallbackMark: { fontSize: 28, color: colors.grey100 },
+  catalogSubcategoryName: { ...typography.captionRegular, color: colors.text, textAlign: 'center' as const, width: '100%' as const, minHeight: 34, marginTop: spacing.xs, lineHeight: 17 },
+  catalogHeadingSkeleton: { width: '55%' as const, height: 24, borderRadius: radius.sm, backgroundColor: colors.grey50, marginBottom: spacing.md },
+  catalogImageSkeleton: { width: '100%' as const, aspectRatio: 0.95, borderRadius: radius.lg, backgroundColor: colors.grey50 },
+  catalogNameSkeleton: { width: '80%' as const, height: 13, borderRadius: radius.sm, backgroundColor: colors.grey50, marginTop: spacing.sm },
+  catalogState: { flex: 1, minHeight: 260, alignItems: 'center' as const, justifyContent: 'center' as const, padding: spacing.xxl },
+  catalogStateTitle: { ...typography.heading3Bold, color: colors.text, textAlign: 'center' as const },
+  catalogStateDescription: { ...typography.body2Regular, color: colors.secondaryText, textAlign: 'center' as const, marginTop: spacing.sm },
+  catalogRetryButton: { marginTop: spacing.lg, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.cyan },
+  catalogRetryText: { ...typography.body2Medium, color: colors.white },
     header: {
       height: 60,
       flexDirection: 'row' as const,

@@ -23,7 +23,7 @@ import { selectHasWishlistItems } from '../store/slices/wishlistSlice';
 
 export type MainTabParamList = {
   Home: undefined;
-  Categories: { categoryId?: string } | undefined;
+  Categories: { categoryId?: string; subcategoryId?: string; showOverview?: boolean } | undefined;
   Wishlist: undefined;
   Profile: undefined;
 };
