@@ -690,6 +690,14 @@ export const quickCartApi = createApi({
       providesTags: ['Me'],
     }),
 
+    updateCustomerName: builder.mutation<MeResponse, { name: string }>({
+      query: body => ({
+        url: '/auth/profile/name',
+        method: 'PUT',
+        body,
+      }),
+    }),
+
     registerFcmToken: builder.mutation<
       { success: boolean; message?: string },
       { token: string }
@@ -749,6 +757,7 @@ export const {
   useGoogleLoginMutation,
   useGetMeQuery,
   useLazyGetMeQuery,
+  useUpdateCustomerNameMutation,
   useRegisterFcmTokenMutation,
   useRemoveFcmTokenMutation,
   useGetCategoriesQuery,
