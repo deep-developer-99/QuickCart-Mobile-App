@@ -156,17 +156,16 @@ const CategoriesScreen = () => {
     data: catalogResponse,
     isLoading: catalogLoading,
     isFetching: catalogFetching,
-    isError: catalogQueryError,
+    isError: catalogError,
     refetch: refetchCatalog,
-  } = useGetCategoryCatalogQuery('mobile-visible-v2', { refetchOnMountOrArgChange: 30 });
-  const catalogError = catalogQueryError || Boolean(catalogResponse && (catalogResponse.success !== true || !Array.isArray(catalogResponse.data)));
+  } = useGetCategoryCatalogQuery();
   const refreshCatalog = React.useCallback(() => { refetchCatalog(); }, [refetchCatalog]);
   const {
     currentData: subcategoryResponse,
     isFetching: subcategoriesFetching,
     isError: subcategoriesError,
     refetch: refetchSubcategories,
-  } = useGetSubcategoriesQuery({ parentCategoryId: selectedCategory?._id ?? '', visibilityScope: 'mobile-visible-v2' }, {
+  } = useGetSubcategoriesQuery(selectedCategory?._id ?? '', {
     skip: !selectedCategory,
     refetchOnMountOrArgChange: 30,
   });
@@ -198,16 +197,12 @@ const CategoriesScreen = () => {
   }, [navigation]);
 
   const catalog = useMemo<CategoryCatalogItem[]>(
-    () => catalogResponse?.success === true && Array.isArray(catalogResponse.data)
-      ? catalogResponse.data.filter(category => Array.isArray(category.subcategories) && category.subcategories.length > 0)
-      : [],
+    () => Array.isArray(catalogResponse?.data) ? catalogResponse.data : [],
     [catalogResponse],
   );
   const catalogStrings = {
     loadErrorTitle: t('ui.categories.loadErrorTitle'),
     loadErrorDescription: t('ui.categories.loadErrorDescription'),
-    errorTitle: t('ui.categories.catalogErrorTitle'),
-    errorDescription: t('ui.categories.catalogErrorDescription'),
     retry: t('ui.categories.retry'),
     emptyTitle: t('ui.categories.catalogEmptyTitle'),
     emptyDescription: t('ui.categories.catalogEmptyDescription'),
@@ -259,19 +254,6 @@ const CategoriesScreen = () => {
     setSort(null);
     navigation.setParams({ categoryId: undefined, subcategoryId: undefined });
   }, [categories, navigation, routeCategoryId, routeSubcategoryId]);
-
-  useEffect(() => {
-    if (!selectedCategory || catalogLoading || catalogError) return;
-    const freshCategory = categories.find(item => item._id === selectedCategory._id);
-    if (!freshCategory) {
-      setSelectedCategory(null);
-      setSelectedSubcategoryId(null);
-      return;
-    }
-    if (!subcategoriesFetching && !subcategoriesError && selectedSubcategoryId && !subcategories.some(item => item._id === selectedSubcategoryId)) {
-      setSelectedSubcategoryId(subcategories[0]?._id ?? null);
-    }
-  }, [catalogError, catalogLoading, categories, selectedCategory, selectedSubcategoryId, subcategories, subcategoriesError, subcategoriesFetching]);
 
   useEffect(() => {
     if (!showOverview) return;
@@ -353,7 +335,7 @@ const CategoriesScreen = () => {
     }
     if (catalogError && !selectedCategoryHasCatalogData) {
       setProductsLoading(false);
-      setProductsError(false);
+      setProductsError(true);
       setLoadedProductKey(productRequestKey);
       return undefined;
     }
@@ -544,8 +526,8 @@ const CategoriesScreen = () => {
               </View>
             ) : catalogError && catalog.length === 0 ? (
               <View style={styles.catalogState}>
-                <Text style={styles.catalogStateTitle}>{catalogStrings.errorTitle}</Text>
-                <Text style={styles.catalogStateDescription}>{catalogStrings.errorDescription}</Text>
+                <Text style={styles.catalogStateTitle}>{catalogStrings.loadErrorTitle}</Text>
+                <Text style={styles.catalogStateDescription}>{catalogStrings.loadErrorDescription}</Text>
                 <Pressable style={styles.catalogRetryButton} onPress={refreshCatalog} accessibilityRole="button"><Text style={styles.catalogRetryText}>{catalogStrings.retry}</Text></Pressable>
               </View>
             ) : catalog.length === 0 ? (
@@ -607,7 +589,7 @@ const CategoriesScreen = () => {
               </View>
             ) : subcategoriesError ? (
               <View style={styles.subcategoryMessage}>
-                <Text style={styles.subcategoryMessageText}>{t('ui.categories.catalogErrorTitle')}</Text>
+                <Text style={styles.subcategoryMessageText}>{t('ui.categories.loadErrorTitle')}</Text>
                 <Pressable onPress={() => refetchSubcategories()} accessibilityRole="button">
                   <Text style={styles.retryText}>{t('ui.categories.retry')}</Text>
                 </Pressable>
@@ -666,16 +648,10 @@ const CategoriesScreen = () => {
               onEndReached={loadNextPage}
               onEndReachedThreshold={0.45}
               ListEmptyComponent={
-                catalogError && !selectedCategoryHasCatalogData ? (
+                subcategoriesError ? (
                   <View style={styles.productsState}>
-                    <Text style={styles.emptyTitle}>{catalogStrings.errorTitle}</Text>
-                    <Text style={styles.emptyText}>{catalogStrings.errorDescription}</Text>
-                    <Pressable style={styles.retryButton} onPress={refreshCatalog}><Text style={styles.retryButtonText}>{catalogStrings.retry}</Text></Pressable>
-                  </View>
-                ) : subcategoriesError ? (
-                  <View style={styles.productsState}>
-                    <Text style={styles.emptyTitle}>{t('ui.categories.catalogErrorTitle')}</Text>
-                    <Text style={styles.emptyText}>{t('ui.categories.catalogErrorDescription')}</Text>
+                    <Text style={styles.emptyTitle}>{t('ui.categories.loadErrorTitle')}</Text>
+                    <Text style={styles.emptyText}>{t('ui.categories.loadErrorDescription')}</Text>
                     <Pressable style={styles.retryButton} onPress={() => refetchSubcategories()}><Text style={styles.retryButtonText}>{t('ui.categories.retry')}</Text></Pressable>
                   </View>
                 ) : !productQueryReady || productsLoading || loadedProductKey !== productRequestKey ? (

@@ -19,7 +19,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type {RouteProp} from '@react-navigation/native';
 import {
-  useGetCategoryCatalogQuery,
+  useGetCategoriesQuery,
   useGetMobileSearchSectionsQuery,
   useGetProductsQuery,
   type ProductResponse,
@@ -98,12 +98,9 @@ const SearchScreen = () => {
   const [voiceSearchOpen, setVoiceSearchOpen] = useState(false);
   const handledVoiceRequest = useRef<string | null>(null);
 
-  const { data: categoryResponse, isError: categoriesError, refetch: refetchCategories } = useGetCategoryCatalogQuery('mobile-visible-v2', { refetchOnMountOrArgChange: 30 });
-  const categoryResponseError = categoriesError || Boolean(categoryResponse && (categoryResponse.success !== true || !Array.isArray(categoryResponse.data)));
+  const { data: categoryResponse } = useGetCategoriesQuery();
   const categories = useMemo(
-    () => categoryResponse?.success === true && categoryResponse.visibilityScope === 'mobile' && Array.isArray(categoryResponse.data)
-      ? categoryResponse.data.map(({ _id, name }) => ({ _id, name }))
-      : [],
+    () => (Array.isArray(categoryResponse?.data) ? categoryResponse.data : []),
     [categoryResponse],
   );
 
@@ -152,12 +149,7 @@ const SearchScreen = () => {
     filters.inStock ||
     filters.sort !== null;
   const showMobileSearchSections = !searchText.trim() && !hasActiveFilters;
-  const { data: mobileSearchSections, isLoading: sectionsLoading, isError: sectionsError, refetch: refetchSections } = useGetMobileSearchSectionsQuery(undefined, { skip: !showMobileSearchSections });
-  const eligibleSubcategoryIds = useMemo(() => new Set(
-    categoryResponse?.visibilityScope === 'mobile' && Array.isArray(categoryResponse.data)
-      ? categoryResponse.data.flatMap(category => category.subcategories.map(subcategory => subcategory._id))
-      : [],
-  ), [categoryResponse]);
+  const { data: mobileSearchSections, isLoading: sectionsLoading } = useGetMobileSearchSectionsQuery(undefined, { skip: !showMobileSearchSections });
 
   const {
     currentData: productResponse,
@@ -348,8 +340,6 @@ const SearchScreen = () => {
         </Pressable>
       </View>
 
-      {categoryResponseError && (!categoryResponse || categoryResponse.success !== true) ? <Pressable onPress={refetchCategories} accessibilityRole="button" style={styles.emptyRecentBox}><Text style={styles.emptyRecentText}>{t('ui.categories.catalogErrorTitle')} · {t('ui.categories.retry')}</Text></Pressable> : null}
-
       {!hasSearch && !hasActiveFilters ? (
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -375,9 +365,9 @@ const SearchScreen = () => {
             </View>
           )}
 
-          {sectionsLoading && !mobileSearchSections ? <View style={styles.featuredSections}>{[0, 1].map(section => <View key={section} style={styles.featuredSection}><View style={styles.featuredSectionHeader}><SkeletonLine width="52%" height={20} /><SkeletonLine width={58} height={14} /></View><ProductGridSkeleton count={3} columns={3} /></View>)}</View> : sectionsError && !mobileSearchSections ? <Pressable style={styles.emptyRecentBox} onPress={refetchSections} accessibilityRole="button"><Text style={styles.emptyRecentText}>{t('ui.search.errorDescription')} · {t('ui.categories.retry')}</Text></Pressable> : mobileSearchSections?.success && mobileSearchSections.data.length > 0 ? (
+          {sectionsLoading && !mobileSearchSections ? <View style={styles.featuredSections}>{[0, 1].map(section => <View key={section} style={styles.featuredSection}><View style={styles.featuredSectionHeader}><SkeletonLine width="52%" height={20} /><SkeletonLine width={58} height={14} /></View><ProductGridSkeleton count={3} columns={3} /></View>)}</View> : mobileSearchSections?.success && mobileSearchSections.data.length > 0 ? (
             <View style={styles.featuredSections}>
-              {mobileSearchSections.data.filter(section => eligibleSubcategoryIds.has(section.subCategoryId)).map(section => (
+              {mobileSearchSections.data.map(section => (
                 <View key={section._id} style={styles.featuredSection}>
                   <View style={styles.featuredSectionHeader}>
                     <Text style={styles.featuredSectionTitle}>{section.subCategoryName}</Text>

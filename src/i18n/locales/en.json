@@ -217,9 +217,7 @@
       "retry": "Retry",
       "noSubcategories": "No subcategories",
       "catalogEmptyTitle": "No categories available",
-      "catalogEmptyDescription": "Please check back soon.",
-      "catalogErrorTitle": "Unable to load categories",
-      "catalogErrorDescription": "Please check your connection and try again."
+      "catalogEmptyDescription": "Please check back soon."
     },
     "search": {
       "recentSearches": "RECENT SEARCHES",

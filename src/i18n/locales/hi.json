@@ -217,9 +217,7 @@
       "retry": "पुनः प्रयास करें",
       "noSubcategories": "कोई उपश्रेणी नहीं",
       "catalogEmptyTitle": "कोई श्रेणियां उपलब्ध नहीं हैं",
-      "catalogEmptyDescription": "कृपया बाद में फिर देखें।",
-      "catalogErrorTitle": "श्रेणियां लोड नहीं हो सकीं",
-      "catalogErrorDescription": "कृपया अपना कनेक्शन जांचें और फिर कोशिश करें।"
+      "catalogEmptyDescription": "कृपया बाद में फिर देखें।"
     },
     "search": {
       "recentSearches": "हाल की खोजें",

@@ -217,9 +217,7 @@
       "retry": "再試行",
       "noSubcategories": "サブカテゴリがありません",
       "catalogEmptyTitle": "利用できるカテゴリがありません",
-      "catalogEmptyDescription": "しばらくしてからもう一度ご確認ください。",
-      "catalogErrorTitle": "カテゴリを読み込めません",
-      "catalogErrorDescription": "接続を確認して、もう一度お試しください。"
+      "catalogEmptyDescription": "しばらくしてからもう一度ご確認ください。"
     },
     "search": {
       "recentSearches": "最近の検索",

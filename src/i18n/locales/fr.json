@@ -217,9 +217,7 @@
       "retry": "Réessayer",
       "noSubcategories": "Aucune sous-catégorie",
       "catalogEmptyTitle": "Aucune catégorie disponible",
-      "catalogEmptyDescription": "Veuillez revenir plus tard.",
-      "catalogErrorTitle": "Impossible de charger les catégories",
-      "catalogErrorDescription": "Vérifiez votre connexion et réessayez."
+      "catalogEmptyDescription": "Veuillez revenir plus tard."
     },
     "search": {
       "recentSearches": "RECHERCHES RÉCENTES",
