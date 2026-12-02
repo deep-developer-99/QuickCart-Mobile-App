@@ -87,7 +87,7 @@ const CategoriesScreen = () => {
   const { theme, mode } = useTheme();
   const styles = useStyles();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const sidebarWidth = windowWidth * 0.24;
   const catalogColumnGap = 8;
   const catalogColumns = 4;
@@ -96,6 +96,7 @@ const CategoriesScreen = () => {
     1,
     (catalogContentWidth - catalogColumnGap * (catalogColumns - 1)) / catalogColumns,
   );
+  const catalogSkeletonSectionCount = windowHeight >= 900 ? 4 : 3;
   const navigation = useNavigation<CategoryNavigation>();
   const route = useRoute<RouteProp<MainTabParamList, 'Categories'>>();
   const [selectedCategory, setSelectedCategory] = useState<Category | null>(
@@ -514,16 +515,11 @@ const CategoriesScreen = () => {
               </View>
             </View>
             {catalogLoading ? (
-              <View style={styles.overviewContent}>
-                {[0, 1, 2].map(section => (
-                    <View key={section} style={styles.catalogSection}>
-                    <SkeletonLine width="55%" height={24} style={{ marginBottom: spacing.md }} />
-                    <View style={styles.catalogRows}>
-                      {[0, 1, 2, 3].map(card => <View key={card} style={[styles.subcategoryCatalogCard, { width: cardWidth }]}><Shimmer style={styles.catalogImageSkeleton} /><SkeletonLine width="80%" height={13} style={{ marginTop: spacing.sm }} /></View>)}
-                    </View>
-                  </View>
-                ))}
-              </View>
+              <CategoryCatalogSkeleton
+                cardWidth={cardWidth}
+                sectionCount={catalogSkeletonSectionCount}
+                styles={styles}
+              />
             ) : catalogError && catalog.length === 0 ? (
               <View style={styles.catalogState}>
                 <Text style={styles.catalogStateTitle}>{catalogStrings.loadErrorTitle}</Text>
@@ -780,6 +776,53 @@ const CatalogSearchHint = () => {
   return <Text numberOfLines={1} style={styles.searchPlaceholder}>{label}</Text>;
 };
 
+const CATALOG_SKELETON_HEADING_WIDTHS = ['48%', '72%', '57%', '64%'] as const;
+
+const CategoryCatalogSkeleton = React.memo(({
+  cardWidth,
+  sectionCount,
+  styles,
+}: {
+  cardWidth: number;
+  sectionCount: number;
+  styles: CatalogStyles;
+}) => (
+  <View style={styles.overviewContent}>
+    {Array.from({ length: sectionCount }, (_, sectionIndex) => (
+      <View key={`catalog-skeleton-section-${sectionIndex}`} style={styles.catalogSection}>
+        <SkeletonLine
+          width={CATALOG_SKELETON_HEADING_WIDTHS[sectionIndex % CATALOG_SKELETON_HEADING_WIDTHS.length]}
+          style={styles.catalogHeadingSkeleton}
+        />
+        <View style={styles.catalogRows}>
+          <View style={styles.catalogRow}>
+            {[0, 1, 2, 3].map(cardIndex => (
+              <View
+                key={`catalog-skeleton-card-${cardIndex}`}
+                style={[styles.subcategoryCatalogCard, { width: cardWidth }]}
+              >
+                <View style={styles.catalogImageContainer}>
+                  <Shimmer style={styles.catalogImageSkeleton} />
+                </View>
+                <View style={styles.catalogNameSkeletonBlock}>
+                  <View style={styles.catalogNameSkeletonLineRow}>
+                    <SkeletonLine width={cardIndex === 1 ? '88%' : '76%'} style={styles.catalogNameSkeleton} />
+                  </View>
+                  {cardIndex === 1 || cardIndex === 2 ? (
+                    <View style={styles.catalogNameSkeletonLineRow}>
+                      <SkeletonLine width={cardIndex === 1 ? '56%' : '66%'} style={styles.catalogNameSkeleton} />
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+      </View>
+    ))}
+  </View>
+));
+
 const CategoryCatalogSection = React.memo(({
   category,
   cardWidth,
@@ -936,9 +979,11 @@ const createStyles = (colors: ThemeColors) =>
   catalogImageFallback: { flex: 1, width: '100%' as const, alignItems: 'center' as const, justifyContent: 'center' as const },
   catalogFallbackMark: { fontSize: 28, color: colors.grey100 },
   catalogSubcategoryName: { ...typography.captionRegular, color: colors.text, textAlign: 'center' as const, width: '100%' as const, marginTop: 6, lineHeight: 18, includeFontPadding: true },
-  catalogHeadingSkeleton: { width: '55%' as const, height: 24, borderRadius: radius.sm, backgroundColor: colors.grey50, marginBottom: spacing.md },
-  catalogImageSkeleton: { width: '100%' as const, aspectRatio: 0.95, borderRadius: radius.lg, backgroundColor: colors.grey50 },
-  catalogNameSkeleton: { width: '80%' as const, height: 13, borderRadius: radius.sm, backgroundColor: colors.grey50, marginTop: spacing.sm },
+  catalogHeadingSkeleton: { height: 22, borderRadius: radius.sm, backgroundColor: colors.grey50, marginBottom: 16 },
+  catalogImageSkeleton: { width: '84%' as const, height: '84%' as const, borderRadius: radius.sm, backgroundColor: colors.grey50 },
+  catalogNameSkeletonBlock: { width: '100%' as const, marginTop: 6 },
+  catalogNameSkeletonLineRow: { width: '100%' as const, height: 18, alignItems: 'center' as const, justifyContent: 'center' as const },
+  catalogNameSkeleton: { height: 10, borderRadius: radius.sm, backgroundColor: colors.grey50 },
   catalogState: { flex: 1, minHeight: 260, alignItems: 'center' as const, justifyContent: 'center' as const, padding: spacing.xxl },
   catalogStateTitle: { ...typography.heading3Bold, color: colors.text, textAlign: 'center' as const },
   catalogStateDescription: { ...typography.body2Regular, color: colors.secondaryText, textAlign: 'center' as const, marginTop: spacing.sm },
