@@ -145,18 +145,18 @@ const ThemeIcon = ({ color = '#777C8D', size = 24 }: IconProps) => (
   </Svg>
 );
 
-const LogoutIcon = ({ color = '#FFFFFF', size = 25 }: IconProps) => (
+const LogoutIcon = ({ color = '#777C8D', size = 24 }: IconProps) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
     <Path
       d="M14 7V5.5A2.5 2.5 0 0 0 11.5 3h-5A2.5 2.5 0 0 0 4 5.5v13A2.5 2.5 0 0 0 6.5 21h5a2.5 2.5 0 0 0 2.5-2.5V17"
       stroke={color}
-      strokeWidth="1.7"
+      strokeWidth="1.6"
       strokeLinecap="round"
     />
     <Path
       d="M10 12h9M16 8.5 19.5 12 16 15.5"
       stroke={color}
-      strokeWidth="1.7"
+      strokeWidth="1.6"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
@@ -280,13 +280,6 @@ const ProfileScreen = () => {
           <ChevronRight color={theme.colors.white} />
         </Pressable>
 
-        <Pressable
-          style={styles.logoutButton}
-          onPress={handleLogout}
-          hitSlop={10}
-        >
-          <LogoutIcon />
-        </Pressable>
       </View>
 
       <ScrollView
@@ -389,6 +382,12 @@ const ProfileScreen = () => {
                   />
                 </View>
               }
+            />
+            <MenuRow
+              icon={<LogoutIcon color={theme.colors.grey150} />}
+              label="Logout"
+              onPress={handleLogout}
+              showDivider={false}
             />
           </View>
         </View>
@@ -544,13 +543,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#FFFFFF',
     marginTop: 2,
-  },
-
-  logoutButton: {
-    width: 38,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
   scrollView: {

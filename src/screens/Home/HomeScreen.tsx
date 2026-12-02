@@ -24,6 +24,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { useSelector } from 'react-redux';
@@ -407,8 +408,8 @@ const HomeScreen = () => {
     if (navigationResponse && selectedCategoryId && !navigationItems.some(item => item.categoryId === selectedCategoryId)) selectHomeCategory(null);
   }, [navigationItems, navigationResponse, selectedCategoryId, selectHomeCategory]);
   const selectedNavigationItem = navigationItems.find(item => item.categoryId === selectedCategoryId);
-  const { currentData: selectedSubcategories, isFetching: selectedSubcategoriesLoading, refetch: refetchSelectedSubcategories } = useGetSubcategoriesQuery(selectedCategoryId ?? '', { skip: !selectedCategoryId });
-  const { data: selectedProducts, isFetching: selectedProductsLoading, refetch: refetchSelectedProducts } = useGetProductsQuery({ category: selectedCategoryId ?? undefined, subCategory: selectedSubcategoryId ?? undefined, page: 1, limit: 18 }, { skip: !selectedCategoryId });
+  const { currentData: selectedSubcategories, isFetching: selectedSubcategoriesLoading, isError: selectedSubcategoriesError, refetch: refetchSelectedSubcategories } = useGetSubcategoriesQuery(selectedCategoryId ?? '', { skip: !selectedCategoryId });
+  const { currentData: selectedProducts, isFetching: selectedProductsLoading, isError: selectedProductsError, refetch: refetchSelectedProducts } = useGetProductsQuery({ category: selectedCategoryId ?? undefined, subCategory: selectedSubcategoryId ?? undefined, page: 1, limit: 18 }, { skip: !selectedCategoryId });
   useEffect(() => {
     if (selectedSubcategoryId && selectedSubcategories && !selectedSubcategories.data.some(item => item._id === selectedSubcategoryId)) setSelectedSubcategoryId(null);
   }, [selectedSubcategoryId, selectedSubcategories]);
@@ -422,7 +423,7 @@ const HomeScreen = () => {
   );
   const bannerScrollRef = useRef<any>(null);
   const bannerRatioCache = useRef<Record<string, number>>({});
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const bannerWidth = Math.max(screenWidth, 1);
   const [bannerRatios, setBannerRatios] = useState<Record<string, number>>({});
   const activeBanner = banners[bannerIndex];
@@ -464,6 +465,18 @@ const HomeScreen = () => {
         : [],
     [productResponse, selectedCategoryId, selectedProducts],
   );
+  const selectedSubcategoryItems = selectedSubcategories?.data ?? [];
+  const hasSelectedSubcategoryData = selectedSubcategories?.success === true;
+  const hasSelectedProductData = selectedProducts?.success === true;
+  const selectedCategoryFullyLoaded = Boolean(
+    selectedCategoryId && hasSelectedSubcategoryData && hasSelectedProductData &&
+    !selectedSubcategoriesLoading && !selectedProductsLoading &&
+    !selectedSubcategoriesError && !selectedProductsError,
+  );
+  const selectedCategoryIsEmpty = selectedCategoryFullyLoaded &&
+    selectedSubcategoryItems.length === 0 && products.length === 0;
+  const hasSelectedSubcategories = selectedSubcategoryItems.length > 0;
+  const hasSelectedProducts = products.length > 0;
   const productCardWidth = Math.max(
     1,
     (screenWidth - spacing.lg * 2 - spacing.sm * 2) / 3,
@@ -721,15 +734,24 @@ const HomeScreen = () => {
           </Animated.View>
         ) : bannersFetching ? <Shimmer style={{ width: bannerWidth, height: Math.round(bannerWidth / 2.1), marginTop: spacing.lg }} /> : null}
 
-        {selectedCategoryId ? <View style={styles.section}>
+        {selectedCategoryId ? selectedCategoryIsEmpty ? (
+          <View style={[styles.emptySelectedCategory, { minHeight: Math.max(280, screenHeight - insets.top - insets.bottom - 245) }]}>
+            <Svg width={68} height={68} viewBox="0 0 64 64" fill="none">
+              <Path d="m10 21 22-12 22 12v26L32 59 10 47V21Z" stroke={styles.emptyCategoryIcon.color} strokeWidth={2} strokeLinejoin="round" />
+              <Path d="m10 21 22 13 22-13M32 34v25M23 15l22 13" stroke={styles.emptyCategoryIcon.color} strokeWidth={2} strokeLinejoin="round" />
+            </Svg>
+            <Text style={styles.emptyCategoryTitle}>This category is empty</Text>
+            <Text style={styles.emptyCategoryDescription}>We're working on adding more products. Check back soon!</Text>
+          </View>
+        ) : hasSelectedSubcategories || selectedSubcategoriesLoading || selectedSubcategoriesError || !hasSelectedSubcategoryData ? <View style={styles.section}>
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{selectedNavigationItem?.name ?? 'Subcategories'}</Text></View>
           {selectedSubcategoriesLoading && !selectedSubcategories ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>{[0, 1, 2, 3, 4].map(i => <View key={i} style={styles.categoryCard}><Shimmer style={styles.categorySkeletonIcon} /><SkeletonLine width={48} height={8} style={styles.categorySkeletonLabel} /></View>)}</ScrollView> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>
-            {(selectedSubcategories?.data ?? []).map(subcategory => <Pressable key={subcategory._id} style={styles.categoryCard} onPress={() => setSelectedSubcategoryId(current => current === subcategory._id ? null : subcategory._id)} accessibilityState={{ selected: selectedSubcategoryId === subcategory._id }}>
+            {selectedSubcategoryItems.map(subcategory => <Pressable key={subcategory._id} style={styles.categoryCard} onPress={() => setSelectedSubcategoryId(current => current === subcategory._id ? null : subcategory._id)} accessibilityState={{ selected: selectedSubcategoryId === subcategory._id }}>
               <View style={styles.categoryIcon}>{subcategory.image ? <Image source={{ uri: subcategory.image }} style={styles.categoryImage} resizeMode="contain" /> : <Text style={styles.categoryEmoji}>🛍️</Text>}</View>
               <Text style={[styles.categoryName, selectedSubcategoryId === subcategory._id && styles.selectedCategoryName]} numberOfLines={1}>{subcategory.name}</Text>
             </Pressable>)}
           </ScrollView>}
-        </View> : <View style={styles.section}>
+        </View> : null : <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{t('tabs.categories')}</Text>
             <Pressable onPress={() => navigation.navigate('Categories')}>
@@ -777,7 +799,7 @@ const HomeScreen = () => {
           )}
         </View>}
 
-        <View style={styles.section}>
+        {(!selectedCategoryId || selectedProductsLoading || selectedProductsError || !hasSelectedProductData || hasSelectedProducts) ? <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>{selectedCategoryId ? `${selectedNavigationItem?.name ?? 'Category'} Products` : t('home.latestProducts')}</Text>
             <Pressable onPress={() => navigation.navigate('Categories')}>
@@ -789,7 +811,7 @@ const HomeScreen = () => {
             <ProductGridSkeleton count={6} columns={3} style={{ paddingHorizontal: spacing.lg }} />
           ) : (
             <View style={[styles.productGrid, { columnGap: spacing.sm }]}>
-              {selectedCategoryId && products.length === 0 ? <Text style={styles.emptyCategoryProducts}>No products available in this category.</Text> : null}
+              {selectedCategoryId && hasSelectedProductData && !selectedProductsLoading && !selectedProductsError && products.length === 0 ? <Text style={styles.emptyCategoryProducts}>No products available in this category.</Text> : null}
               {products.map(product => {
                 const cardVariant = lowestPricedVariant(product.variants);
                 const sellingPrice = variantSellingPrice(cardVariant);
@@ -860,9 +882,9 @@ const HomeScreen = () => {
               })}
             </View>
           )}
-        </View>
+        </View> : null}
 
-        <View style={styles.deliveryPromise}>
+        {!selectedCategoryIsEmpty ? <View style={styles.deliveryPromise}>
           <View style={styles.deliveryPromiseIcon}>
             <Text style={styles.deliveryPromiseIconText}>⚡</Text>
           </View>
@@ -870,7 +892,7 @@ const HomeScreen = () => {
             {t('home.deliveryTagline')}
           </Text>
           <View style={styles.deliveryPromiseAccent} />
-        </View>
+        </View> : null}
       </ScrollView>
       </View>
       <CartAddedToast
@@ -1048,6 +1070,10 @@ const createStyles = (colors: ThemeColors, _mode: ThemeMode) => ({
   },
   sectionTitle: { ...typography.heading3Bold, color: colors.text },
   seeAll: { ...typography.captionSemiBold, color: colors.cyan },
+  emptySelectedCategory: { width: '100%' as const, alignItems: 'center' as const, justifyContent: 'center' as const, paddingHorizontal: spacing.xl },
+  emptyCategoryIcon: { color: colors.grey150 },
+  emptyCategoryTitle: { ...typography.heading3Bold, color: colors.text, textAlign: 'center' as const, marginTop: spacing.lg },
+  emptyCategoryDescription: { ...typography.body2Regular, color: colors.secondaryText, textAlign: 'center' as const, marginTop: spacing.sm, maxWidth: 300 },
   categoryList: { paddingHorizontal: spacing.lg },
   categoryCard: {
     width: 76,
