@@ -1,7 +1,6 @@
 import { AppText as Text } from '../../components/AppText';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +16,7 @@ import BackButton from '../../components/common/BackButton';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { typography, useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
+import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ShippingAddress'>;
 
@@ -229,10 +229,8 @@ export default function ShippingAddressScreen({ navigation }: Props) {
         <Text style={styles.headerTitle}>{t('shipping.title')}</Text>
         <View style={styles.headerSpacer} />
       </View>
-      {isLoading ? (
-        <View style={styles.loader}>
-          <ActivityIndicator size="small" color={theme.colors.cyan} />
-        </View>
+      {isLoading && !data ? (
+        <View style={styles.content}><SkeletonLine width={150} height={20} style={{ marginBottom: 16 }} />{[0,1,2].map(i => <View key={i} style={{ padding: 16, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.grey50, marginBottom: 12 }}><Shimmer style={{ width: '65%', height: 14, borderRadius: 8 }} /><SkeletonLine width="90%" style={{ marginTop: 10 }} /><SkeletonLine width="45%" style={{ marginTop: 8 }} /></View>)}</View>
       ) : (
         <ScrollView
           keyboardShouldPersistTaps="handled"

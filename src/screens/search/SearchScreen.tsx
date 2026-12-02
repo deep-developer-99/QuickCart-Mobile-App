@@ -31,6 +31,7 @@ import CartQuantityControl from '../../components/CartQuantityControl';
 import WishlistHeartButton from '../../components/WishlistHeartButton';
 import type { ThemeColors } from '../../theme';
 import VoiceSearchButton from '../../components/VoiceSearchButton';
+import { ProductGridSkeleton, SkeletonLine } from '../../components/skeletons/Shimmer';
 import VoiceSearchModal from '../../components/VoiceSearchModal';
 import type {RootStackParamList} from '../../navigation/RootNavigator';
 
@@ -148,10 +149,10 @@ const SearchScreen = () => {
     filters.inStock ||
     filters.sort !== null;
   const showMobileSearchSections = !searchText.trim() && !hasActiveFilters;
-  const { data: mobileSearchSections } = useGetMobileSearchSectionsQuery(undefined, { skip: !showMobileSearchSections });
+  const { data: mobileSearchSections, isLoading: sectionsLoading } = useGetMobileSearchSectionsQuery(undefined, { skip: !showMobileSearchSections });
 
   const {
-    data: productResponse,
+    currentData: productResponse,
     isFetching,
     isError,
   } = useGetProductsQuery(
@@ -364,7 +365,7 @@ const SearchScreen = () => {
             </View>
           )}
 
-          {mobileSearchSections?.success && mobileSearchSections.data.length > 0 ? (
+          {sectionsLoading && !mobileSearchSections ? <View style={styles.featuredSections}>{[0, 1].map(section => <View key={section} style={styles.featuredSection}><View style={styles.featuredSectionHeader}><SkeletonLine width="52%" height={20} /><SkeletonLine width={58} height={14} /></View><ProductGridSkeleton count={3} columns={3} /></View>)}</View> : mobileSearchSections?.success && mobileSearchSections.data.length > 0 ? (
             <View style={styles.featuredSections}>
               {mobileSearchSections.data.map(section => (
                 <View key={section._id} style={styles.featuredSection}>
@@ -423,9 +424,7 @@ const SearchScreen = () => {
           </View>
 
           {isFetching && products.length === 0 ? (
-            <View style={styles.stateBox}>
-              <ActivityIndicator size="large" />
-            </View>
+            <ProductGridSkeleton count={6} columns={2} />
           ) : isError ? (
             <View style={styles.stateBox}>
               <Text style={styles.stateTitle}>{t('ui.search.errorTitle')}</Text>

@@ -11,6 +11,7 @@ import type { RootStackParamList } from '../../navigation/RootNavigator';
 import type { MainTabParamList } from '../../navigation/MainTabNavigator';
 import CartQuantityControl from '../../components/CartQuantityControl';
 import WishlistHeartButton from '../../components/WishlistHeartButton';
+import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 import { typography, useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import { hasVariantDiscount, lowestPricedVariant, variantDiscountPercentage, variantSellingPrice } from '../../utils/variantPricing';
@@ -48,9 +49,9 @@ const WishlistProducts = ({ products, loading = false }: { products: CartProduct
           <View key={row} style={styles.row}>
             {[0, 1, 2].map(card => (
               <View key={card} style={[styles.card, { width: cardWidth }]}>
-                <View style={styles.skeletonImage} />
-                <View style={styles.skeletonLine} />
-                <View style={styles.skeletonLineShort} />
+                <Shimmer style={styles.skeletonImage} />
+                <SkeletonLine width="84%" style={styles.skeletonLine} />
+                <SkeletonLine width="58%" style={styles.skeletonLineShort} />
               </View>
             ))}
           </View>

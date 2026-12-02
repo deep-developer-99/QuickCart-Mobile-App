@@ -35,6 +35,7 @@ import {
 } from '../../services/productLinks';
 import ShareNodesIcon from '../../assets/icons/share-nodes.svg';
 import { hasVariantDiscount, normalizedVariantPrice, variantDiscountPercentage, variantSellingPrice } from '../../utils/variantPricing';
+import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 
 type ProductDetailsRouteProp = RouteProp<RootStackParamList, 'ProductDetails'>;
 
@@ -162,15 +163,13 @@ const ProductDetailsScreen = () => {
             hitSlop={4}
           />
         </View>
-        <View style={styles.unavailableState}>
+        {productLoading && !product ? <ScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}><Shimmer style={{ width, height: Math.min(width * 0.8, 290) + insets.top }} /><View style={{ padding: 20 }}><SkeletonLine width="78%" height={22} style={{ marginTop: 18 }} /><SkeletonLine width="42%" style={{ marginTop: 12 }} /><Shimmer style={{ height: 54, borderRadius: 12, marginTop: 22 }} /><SkeletonLine width="100%" height={100} style={{ marginTop: 24, borderRadius: 12 }} /><SkeletonLine width="55%" height={19} style={{ marginTop: 22 }} /><Shimmer style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 68 }} /></View></ScrollView> : <View style={styles.unavailableState}>
           <Text style={styles.description}>
-            {productLoading
-              ? t('ui.product.loading')
-              : productError || !validProductId || product?.isActive === false
+            {productError || !validProductId || product?.isActive === false
               ? t('ui.product.unavailable')
               : t('ui.product.notFound')}
           </Text>
-        </View>
+        </View>}
       </SafeAreaView>
     );
   }

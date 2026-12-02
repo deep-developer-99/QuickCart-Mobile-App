@@ -3,7 +3,6 @@ import { useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import React, { useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Pressable,
   RefreshControl,
@@ -25,6 +24,7 @@ import {
 } from '../../api/orderApi';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import BackButton from '../../components/common/BackButton';
+import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 
 type Tab = 'Ongoing' | 'Completed';
 
@@ -372,10 +372,8 @@ const OrderHistoryScreen = () => {
         </Pressable>
       </View>
 
-      {isLoading ? (
-        <View style={styles.centerState}>
-          <ActivityIndicator size="small" color="#21D4B4" />
-        </View>
+      {isLoading && !data ? (
+        <View style={styles.scrollContent}>{[0,1,2].map(i => <View key={i} style={styles.orderSkeletonCard}><SkeletonLine width={110} height={16} /><SkeletonLine width="75%" style={styles.orderSkeletonLine} /><Shimmer style={styles.orderSkeletonBlock} /></View>)}</View>
       ) : isError ? (
         <View style={styles.centerState}>
           <Text style={styles.errorText}>{t('orders.loadError')}</Text>
@@ -493,6 +491,9 @@ const createStyles = (colors: ThemeColors, mode: 'light' | 'dark') =>
       paddingHorizontal: 16,
       paddingBottom: 30,
     },
+    orderSkeletonCard: { padding: 16, borderRadius: 14, borderWidth: 1, borderColor: '#EEEEEE', marginBottom: 14 },
+    orderSkeletonLine: { marginTop: 10 },
+    orderSkeletonBlock: { height: 52, borderRadius: 10, marginTop: 14 },
 
     emptyScrollContent: {
       flexGrow: 1,

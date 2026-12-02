@@ -3,7 +3,6 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-import { ActivityIndicator } from 'react-native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
 import {
@@ -18,6 +17,7 @@ import BackButton from '../../components/common/BackButton';
 import { radius, spacing, typography, useTheme } from '../../theme';
 import DummyLiveOrderTracking from '../../components/DummyLiveOrderTracking';
 import type { ThemeColors } from '../../theme';
+import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 
 type DetailsRoute = RouteProp<RootStackParamList, 'OrderDetails'>;
 
@@ -109,10 +109,11 @@ const OrderDetailsScreen = () => {
   const order = passedOrder ?? singleOrderResponse?.data;
   const insets = useSafeAreaInsets();
 
-  if (isLoading) {
+  if (isLoading && !singleOrderResponse) {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <ActivityIndicator style={styles.loading} />
+        <View style={styles.header}><BackButton style={styles.backButton} onPress={() => navigation.goBack()} /><Text style={styles.headerTitle}>{t('ui.orderDetails.title')}</Text></View>
+        <ScrollView contentContainerStyle={{ padding: 16 }}><SkeletonLine width={120} height={20} style={{ marginVertical: 14 }} />{[0, 1, 2].map(i => <View key={i} style={{ padding: 16, borderRadius: 14, backgroundColor: '#EEEEEE', marginBottom: 12 }}><Shimmer style={{ width: '55%', height: 15, borderRadius: 8 }} /><SkeletonLine width="90%" style={{ marginTop: 12 }} /><SkeletonLine width="45%" style={{ marginTop: 10 }} /></View>)}</ScrollView>
       </SafeAreaView>
     );
   }

@@ -37,6 +37,7 @@ import type { RootState } from '../../store/store';
 import { hasVariantDiscount, lowestPricedVariant, variantDiscountPercentage, variantSellingPrice } from '../../utils/variantPricing';
 import CartAddedToast from '../../components/CartAddedToast';
 import BackButton from '../../components/common/BackButton';
+import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 import CartQuantityControl from '../../components/CartQuantityControl';
 import WishlistHeartButton from '../../components/WishlistHeartButton';
 import QuickCartWordmark from '../../components/QuickCartWordmark';
@@ -515,10 +516,10 @@ const CategoriesScreen = () => {
             {catalogLoading ? (
               <View style={styles.overviewContent}>
                 {[0, 1, 2].map(section => (
-                  <View key={section} style={styles.catalogSection}>
-                    <View style={styles.catalogHeadingSkeleton} />
+                    <View key={section} style={styles.catalogSection}>
+                    <SkeletonLine width="55%" height={24} style={{ marginBottom: spacing.md }} />
                     <View style={styles.catalogRows}>
-                      {[0, 1, 2, 3].map(card => <View key={card} style={[styles.subcategoryCatalogCard, { width: cardWidth }]}><View style={styles.catalogImageSkeleton} /><View style={styles.catalogNameSkeleton} /></View>)}
+                      {[0, 1, 2, 3].map(card => <View key={card} style={[styles.subcategoryCatalogCard, { width: cardWidth }]}><Shimmer style={styles.catalogImageSkeleton} /><SkeletonLine width="80%" height={13} style={{ marginTop: spacing.sm }} /></View>)}
                     </View>
                   </View>
                 ))}
@@ -584,7 +585,7 @@ const CategoriesScreen = () => {
           <View style={[styles.subcategorySidebar, { width: sidebarWidth }]}>
             {subcategoriesFetching ? (
               <View style={styles.subcategorySkeletonList}>
-                {[0, 1, 2, 3].map(index => <View key={index} style={styles.subcategorySkeletonItem}><View style={styles.subcategorySkeletonImage} /><View style={styles.subcategorySkeletonLabel} /></View>)}
+                {[0, 1, 2, 3].map(index => <View key={index} style={styles.subcategorySkeletonItem}><Shimmer style={styles.subcategorySkeletonImage} /><SkeletonLine width={48} height={10} /></View>)}
               </View>
             ) : subcategoriesError ? (
               <View style={styles.subcategoryMessage}>
@@ -654,7 +655,7 @@ const CategoriesScreen = () => {
                     <Pressable style={styles.retryButton} onPress={() => refetchSubcategories()}><Text style={styles.retryButtonText}>{t('ui.categories.retry')}</Text></Pressable>
                   </View>
                 ) : !productQueryReady || productsLoading || loadedProductKey !== productRequestKey ? (
-                  <View style={styles.productsState}><ActivityIndicator color={theme.colors.cyan} /></View>
+                  <View style={{ paddingHorizontal: spacing.sm, paddingTop: spacing.md }}><View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>{[0, 1, 2, 3, 4, 5].map(i => <View key={i} style={{ width: '48%', marginBottom: spacing.md }}><Shimmer style={{ width: '100%', aspectRatio: 0.9, borderRadius: radius.lg }} /><SkeletonLine width="85%" style={{ marginTop: spacing.sm }} /><SkeletonLine width="55%" style={{ marginTop: spacing.xs }} /></View>)}</View></View>
                 ) : productsError ? (
                   <View style={styles.productsState}>
                     <Text style={styles.emptyTitle}>{t('ui.categories.loadErrorTitle')}</Text>

@@ -48,6 +48,7 @@ import CartQuantityControl from '../../components/CartQuantityControl';
 import VoiceSearchButton from '../../components/VoiceSearchButton';
 import VoiceSearchModal from '../../components/VoiceSearchModal';
 import WishlistHeartButton from '../../components/WishlistHeartButton';
+import { ProductGridSkeleton, Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 import type { CartProduct } from '../../store/slices/cartSlice';
 import type { RootState } from '../../store/store';
 import { radius, spacing, typography, useTheme } from '../../theme';
@@ -718,11 +719,11 @@ const HomeScreen = () => {
               </View>
             ) : null}
           </Animated.View>
-        ) : null}
+        ) : bannersFetching ? <Shimmer style={{ width: bannerWidth, height: Math.round(bannerWidth / 2.1), marginTop: spacing.lg }} /> : null}
 
         {selectedCategoryId ? <View style={styles.section}>
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{selectedNavigationItem?.name ?? 'Subcategories'}</Text></View>
-          {selectedSubcategoriesLoading ? <ActivityIndicator color={styles.loadingIndicator.color} /> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>
+          {selectedSubcategoriesLoading && !selectedSubcategories ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>{[0, 1, 2, 3, 4].map(i => <View key={i} style={styles.categoryCard}><Shimmer style={styles.categorySkeletonIcon} /><SkeletonLine width={48} height={8} style={styles.categorySkeletonLabel} /></View>)}</ScrollView> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>
             {(selectedSubcategories?.data ?? []).map(subcategory => <Pressable key={subcategory._id} style={styles.categoryCard} onPress={() => setSelectedSubcategoryId(current => current === subcategory._id ? null : subcategory._id)} accessibilityState={{ selected: selectedSubcategoryId === subcategory._id }}>
               <View style={styles.categoryIcon}>{subcategory.image ? <Image source={{ uri: subcategory.image }} style={styles.categoryImage} resizeMode="contain" /> : <Text style={styles.categoryEmoji}>🛍️</Text>}</View>
               <Text style={[styles.categoryName, selectedSubcategoryId === subcategory._id && styles.selectedCategoryName]} numberOfLines={1}>{subcategory.name}</Text>
@@ -736,13 +737,8 @@ const HomeScreen = () => {
             </Pressable>
           </View>
 
-          {categoriesLoading ? (
-            <View style={styles.loadingBox}>
-              <ActivityIndicator
-                size="small"
-                color={styles.loadingIndicator.color}
-              />
-            </View>
+          {categoriesLoading && categories.length === 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>{[0, 1, 2, 3, 4].map(i => <View key={i} style={styles.categoryCard}><Shimmer style={styles.categorySkeletonIcon} /><SkeletonLine width={48} height={8} style={styles.categorySkeletonLabel} /></View>)}</ScrollView>
           ) : (
             <ScrollView
               horizontal
@@ -789,13 +785,8 @@ const HomeScreen = () => {
             </Pressable>
           </View>
 
-          {(selectedCategoryId ? selectedProductsLoading : productsLoading) ? (
-            <View style={styles.loadingBox}>
-              <ActivityIndicator
-                size="small"
-                color={styles.loadingIndicator.color}
-              />
-            </View>
+          {(selectedCategoryId ? selectedProductsLoading && !selectedProducts : productsLoading && !productResponse) ? (
+            <ProductGridSkeleton count={6} columns={3} style={{ paddingHorizontal: spacing.lg }} />
           ) : (
             <View style={[styles.productGrid, { columnGap: spacing.sm }]}>
               {selectedCategoryId && products.length === 0 ? <Text style={styles.emptyCategoryProducts}>No products available in this category.</Text> : null}
@@ -1008,6 +999,8 @@ const createStyles = (colors: ThemeColors, _mode: ThemeMode) => ({
   locationSpinner: { color: colors.cyan },
   refreshControl: { color: colors.cyan },
   loadingIndicator: { color: colors.cyan },
+  categorySkeletonIcon: { width: 36, height: 36, borderRadius: 18 },
+  categorySkeletonLabel: { marginTop: 4 },
   bannerCarousel: {
     overflow: 'hidden' as const,
     position: 'relative' as const,
