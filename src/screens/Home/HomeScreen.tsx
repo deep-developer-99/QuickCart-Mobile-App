@@ -35,7 +35,7 @@ import {
 import {
   useGetSearchSuggestionsQuery,
   useGetMobileBannersQuery,
-  useGetCategoriesQuery,
+  useGetCategoryCatalogQuery,
   useGetMobileCategoryNavigationQuery,
   useGetSubcategoriesQuery,
   useGetProductsQuery,
@@ -382,10 +382,12 @@ const HomeScreen = () => {
     data: categoryResponse,
     isLoading: categoriesLoading,
     isFetching: categoriesFetching,
+    isError: categoriesError,
     refetch: refetchCategories,
-  } = useGetCategoriesQuery(undefined, {
+  } = useGetCategoryCatalogQuery('mobile-visible-v2', {
     refetchOnMountOrArgChange: 30,
   });
+  const categoryResponseError = categoriesError || Boolean(categoryResponse && (categoryResponse.success !== true || !Array.isArray(categoryResponse.data)));
   const {
     data: productResponse,
     isLoading: productsLoading,
@@ -403,11 +405,7 @@ const HomeScreen = () => {
   });
   const { data: navigationResponse, refetch: refetchNavigation } = useGetMobileCategoryNavigationQuery(undefined, { refetchOnMountOrArgChange: 30 });
   const navigationItems = useMemo(() => Array.isArray(navigationResponse?.data) ? navigationResponse.data : [], [navigationResponse]);
-  useEffect(() => {
-    if (navigationResponse && selectedCategoryId && !navigationItems.some(item => item.categoryId === selectedCategoryId)) selectHomeCategory(null);
-  }, [navigationItems, navigationResponse, selectedCategoryId, selectHomeCategory]);
-  const selectedNavigationItem = navigationItems.find(item => item.categoryId === selectedCategoryId);
-  const { currentData: selectedSubcategories, isFetching: selectedSubcategoriesLoading, refetch: refetchSelectedSubcategories } = useGetSubcategoriesQuery(selectedCategoryId ?? '', { skip: !selectedCategoryId });
+  const { currentData: selectedSubcategories, isFetching: selectedSubcategoriesLoading, refetch: refetchSelectedSubcategories } = useGetSubcategoriesQuery({ parentCategoryId: selectedCategoryId ?? '', visibilityScope: 'mobile-visible-v2' }, { skip: !selectedCategoryId, refetchOnMountOrArgChange: 30 });
   const { data: selectedProducts, isFetching: selectedProductsLoading, refetch: refetchSelectedProducts } = useGetProductsQuery({ category: selectedCategoryId ?? undefined, subCategory: selectedSubcategoryId ?? undefined, page: 1, limit: 18 }, { skip: !selectedCategoryId });
   useEffect(() => {
     if (selectedSubcategoryId && selectedSubcategories && !selectedSubcategories.data.some(item => item._id === selectedSubcategoryId)) setSelectedSubcategoryId(null);
@@ -454,9 +452,20 @@ const HomeScreen = () => {
   }, [bannerAnimatedHeight, bannerHeight, banners.length]);
 
   const categories = useMemo<Category[]>(
-    () => (Array.isArray(categoryResponse?.data) ? categoryResponse.data : []),
+    () => categoryResponse?.success === true && categoryResponse.visibilityScope === 'mobile' && Array.isArray(categoryResponse.data)
+      ? categoryResponse.data.map(({ _id, name, image }) => ({ _id, name, image }))
+      : [],
     [categoryResponse],
   );
+  const eligibleCategoryIds = useMemo(() => new Set(categories.map(category => category._id)), [categories]);
+  const visibleNavigationItems = useMemo(
+    () => navigationItems.filter(item => eligibleCategoryIds.has(item.categoryId)),
+    [eligibleCategoryIds, navigationItems],
+  );
+  useEffect(() => {
+    if (navigationResponse && categoryResponse?.success === true && selectedCategoryId && !visibleNavigationItems.some(item => item.categoryId === selectedCategoryId)) selectHomeCategory(null);
+  }, [categoryResponse?.success, navigationResponse, selectedCategoryId, selectHomeCategory, visibleNavigationItems]);
+  const selectedNavigationItem = visibleNavigationItems.find(item => item.categoryId === selectedCategoryId);
   const products = useMemo<Product[]>(
     () =>
       Array.isArray((selectedCategoryId ? selectedProducts : productResponse)?.data)
@@ -655,7 +664,7 @@ const HomeScreen = () => {
             </Pressable>
             <VoiceSearchButton onPress={() => setVoiceSearchOpen(true)} accessibilityLabel={t('ui.search.voice.open')} />
           </View>
-          <HomeCategoryNavigation items={navigationItems} selectedId={selectedCategoryId} onSelect={selectHomeCategory} />
+              <HomeCategoryNavigation items={visibleNavigationItems} selectedId={selectedCategoryId} onSelect={selectHomeCategory} />
         </View>
 
         {selectedCategoryId ? null : banners.length > 0 ? (
@@ -737,7 +746,9 @@ const HomeScreen = () => {
             </Pressable>
           </View>
 
-          {categoriesLoading && categories.length === 0 ? (
+          {categoryResponseError && (!categoryResponse || categoryResponse.success !== true) ? (
+            <Pressable onPress={refetchCategories} accessibilityRole="button"><Text style={styles.emptyCategoryProducts}>{t('ui.categories.catalogErrorTitle')} · {t('ui.categories.retry')}</Text></Pressable>
+          ) : categoriesLoading && categories.length === 0 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>{[0, 1, 2, 3, 4].map(i => <View key={i} style={styles.categoryCard}><Shimmer style={styles.categorySkeletonIcon} /><SkeletonLine width={48} height={8} style={styles.categorySkeletonLabel} /></View>)}</ScrollView>
           ) : (
             <ScrollView

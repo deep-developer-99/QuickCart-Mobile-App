@@ -43,6 +43,7 @@ interface VerifyOtpResponse {
 
 export interface CategoryResponse {
   success: boolean;
+  visibilityScope?: 'mobile';
   data: Array<{
     _id: string;
     name: string;
@@ -59,7 +60,14 @@ export interface CategoryCatalogItem {
 
 export interface CategoryCatalogResponse {
   success: boolean;
+  visibilityScope?: 'mobile';
   data: CategoryCatalogItem[];
+}
+
+export type MobileCategoryCatalogScope = 'mobile-visible-v2';
+export interface MobileSubcategoriesQuery {
+  parentCategoryId: string;
+  visibilityScope: MobileCategoryCatalogScope;
 }
 
 export interface ProductResponse {
@@ -407,35 +415,76 @@ export const quickCartApi = createApi({
     // Get categories
     getCategories: builder.query<CategoryResponse, void>({
       query: () => ({
-        url: '/categories',
+        url: '/categories?visibility=mobile',
         method: 'GET',
       }),
+      transformResponse: (response: CategoryResponse) => {
+        if (response.success !== true || response.visibilityScope !== 'mobile') {
+          throw new Error('The backend did not return a customer-filtered category list.');
+        }
+        return response;
+      },
       providesTags: ['Categories'],
+      keepUnusedDataFor: 30,
     }),
 
-    getCategoryCatalog: builder.query<CategoryCatalogResponse, void>({
-      query: () => ({ url: '/categories/catalog', method: 'GET' }),
+    getCategoryCatalog: builder.query<CategoryCatalogResponse, MobileCategoryCatalogScope>({
+      async queryFn(_scope, api, extraOptions) {
+        const result = await diagnosticBaseQuery(
+          { url: '/categories/catalog?visibility=mobile', method: 'GET' },
+          api,
+          extraOptions,
+        );
+        if (result.error) return { error: result.error };
+
+        const response = result.data as Partial<CategoryCatalogResponse> | null;
+        if (
+          !response ||
+          response.success !== true ||
+          response.visibilityScope !== 'mobile' ||
+          !Array.isArray(response.data)
+        ) {
+          return {
+            error: {
+              status: 'CUSTOM_ERROR',
+              error: 'The backend response is incompatible with the filtered mobile category catalog.',
+              data: result.data,
+            },
+          };
+        }
+
+        return { data: response as CategoryCatalogResponse };
+      },
       providesTags: ['Categories'],
-      keepUnusedDataFor: 300,
+      keepUnusedDataFor: 30,
     }),
 
     getMobileCategoryNavigation: builder.query<{ success: boolean; data: MobileNavigationItem[] }, void>({
       query: () => '/mobile-category-navigation',
       providesTags: ['MobileNavigation'],
+      keepUnusedDataFor: 30,
     }),
 
     getMobileSearchSections: builder.query<{ success: boolean; data: MobileSearchSection[] }, void>({
       query: () => '/mobile-search-sections',
+      keepUnusedDataFor: 30,
     }),
 
-    getSubcategories: builder.query<{ success: boolean; data: Subcategory[] }, string>({
-      query: parentCategoryId => ({
-        url: getSubcategoriesPath(parentCategoryId),
+    getSubcategories: builder.query<{ success: boolean; visibilityScope?: 'mobile'; data: Subcategory[] }, MobileSubcategoriesQuery>({
+      query: ({ parentCategoryId }) => ({
+        url: `${getSubcategoriesPath(parentCategoryId)}?visibility=mobile`,
         method: 'GET',
       }),
-      providesTags: (_result, _error, parentCategoryId) => [
+      transformResponse: (response: { success: boolean; visibilityScope?: 'mobile'; data: Subcategory[] }) => {
+        if (response.success !== true || response.visibilityScope !== 'mobile' || !Array.isArray(response.data)) {
+          throw new Error('The backend did not return customer-filtered subcategories.');
+        }
+        return response;
+      },
+      providesTags: (_result, _error, { parentCategoryId }) => [
         { type: 'Categories', id: parentCategoryId },
       ],
+      keepUnusedDataFor: 30,
     }),
 
     getSearchSuggestions: builder.query<{
