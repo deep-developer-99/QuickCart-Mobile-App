@@ -39,6 +39,13 @@
   },
   "profile": {
     "personal": "Personal Information",
+    "information": {
+      "firstName": "First name",
+      "lastName": "Last name",
+      "email": "Email address",
+      "phone": "Phone number",
+      "notProvided": "Not provided"
+    },
     "support": "Support & Information",
     "account": "Account Management",
     "shipping": "Shipping Address",

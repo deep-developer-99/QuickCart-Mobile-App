@@ -39,6 +39,13 @@
   },
   "profile": {
     "personal": "व्यक्तिगत जानकारी",
+    "information": {
+      "firstName": "पहला नाम",
+      "lastName": "उपनाम",
+      "email": "ईमेल पता",
+      "phone": "फ़ोन नंबर",
+      "notProvided": "उपलब्ध नहीं"
+    },
     "support": "सहायता और जानकारी",
     "account": "खाता प्रबंधन",
     "shipping": "शिपिंग पता",

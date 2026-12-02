@@ -23,6 +23,7 @@ import CartScreen from '../screens/Cart/CartScreen';
 import DeleteAccountScreen from '../screens/Profile/DeleteAccountScreen';
 import ShippingAddressScreen from '../screens/ShippingAddress/ShippingAddressScreen';
 import PaymentMethodScreen from '../screens/PaymentMethod/PaymentMethodScreen';
+import PersonalInformationScreen from '../screens/Profile/PersonalInformationScreen';
 
 import type { CartProduct } from '../api/quickCartApi';
 import { useLazyGetMeQuery } from '../api/quickCartApi';
@@ -57,6 +58,7 @@ export type RootStackParamList = {
   ShippingAddress: undefined;
   DeleteAccount: undefined;
   PaymentMethod: undefined;
+  PersonalInformation: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -283,6 +285,7 @@ const RootNavigator = ({ onReady }: { onReady?: () => void }) => {
             component={ShippingAddressScreen}
           />
           <Stack.Screen name="PaymentMethod" component={PaymentMethodScreen} />
+          <Stack.Screen name="PersonalInformation" component={PersonalInformationScreen} />
         </Stack.Navigator>
       ) : (
         <AuthNavigator

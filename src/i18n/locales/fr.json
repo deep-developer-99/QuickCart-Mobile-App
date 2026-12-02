@@ -39,6 +39,13 @@
   },
   "profile": {
     "personal": "Informations personnelles",
+    "information": {
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "email": "Adresse e-mail",
+      "phone": "Numéro de téléphone",
+      "notProvided": "Non renseigné"
+    },
     "support": "Aide et informations",
     "account": "Gestion du compte",
     "shipping": "Adresse de livraison",

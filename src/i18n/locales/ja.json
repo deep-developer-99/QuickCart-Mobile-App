@@ -39,6 +39,13 @@
   },
   "profile": {
     "personal": "個人情報",
+    "information": {
+      "firstName": "名",
+      "lastName": "姓",
+      "email": "メールアドレス",
+      "phone": "電話番号",
+      "notProvided": "未登録"
+    },
     "support": "サポートと情報",
     "account": "アカウント管理",
     "shipping": "配送先住所",

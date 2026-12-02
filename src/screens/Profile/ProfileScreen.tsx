@@ -216,6 +216,7 @@ const ProfileScreen = () => {
   const { theme, mode, toggleTheme } = useTheme();
   const { t } = useTranslation();
   const [languageModalVisible, setLanguageModalVisible] = React.useState(false);
+  const [profileImageFailed, setProfileImageFailed] = React.useState(false);
 
   const initial = user?.name?.charAt(0)?.toUpperCase() || 'U';
 
@@ -250,9 +251,18 @@ const ProfileScreen = () => {
       edges={['top']}
     >
       <View style={[styles.header, { backgroundColor: theme.colors.cyan }]}>
-        <View style={styles.headerUser}>
-          {user?.profileImage ? (
-            <Image source={{ uri: user.profileImage }} style={styles.avatar} />
+        <Pressable
+          style={styles.headerUser}
+          onPress={() => navigation.navigate('PersonalInformation')}
+          accessibilityRole="button"
+          accessibilityLabel={t('profile.personal')}
+        >
+          {user?.profileImage && !profileImageFailed ? (
+            <Image
+              source={{ uri: user.profileImage }}
+              style={styles.avatar}
+              onError={() => setProfileImageFailed(true)}
+            />
           ) : (
             <View style={styles.avatarFallback}>
               <Text style={styles.avatarText}>{initial}</Text>
@@ -267,7 +277,8 @@ const ProfileScreen = () => {
               {user?.email || t('ui.profile.noEmail')}
             </Text>
           </View>
-        </View>
+          <ChevronRight color={theme.colors.white} />
+        </Pressable>
 
         <Pressable
           style={styles.logoutButton}
