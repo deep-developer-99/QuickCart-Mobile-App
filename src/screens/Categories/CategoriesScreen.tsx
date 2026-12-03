@@ -52,6 +52,7 @@ import type { RootStackParamList } from '../../navigation/RootNavigator';
 import type { MainTabParamList } from '../../navigation/MainTabNavigator';
 import VoiceSearchButton from '../../components/VoiceSearchButton';
 import VoiceSearchModal from '../../components/VoiceSearchModal';
+import SubcategoryImage from '../../components/SubcategoryImage';
 
 interface Category {
   _id: string;
@@ -150,7 +151,6 @@ const CategoriesScreen = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [productsError, setProductsError] = useState(false);
   const [productRetryCount, setProductRetryCount] = useState(0);
-  const [failedSubcategoryImages, setFailedSubcategoryImages] = useState<Set<string>>(() => new Set());
   const loadedRouteSelection = useRef<string | null>(null);
 
   const {
@@ -178,14 +178,6 @@ const CategoriesScreen = () => {
     if (cartToastTimeout.current) clearTimeout(cartToastTimeout.current);
     cartToastTimeout.current = setTimeout(() => setShowCartToast(false), 2800);
   };
-  const onCatalogImageError = React.useCallback((subcategoryId: string) => {
-    setFailedSubcategoryImages(current => {
-      if (current.has(subcategoryId)) return current;
-      const next = new Set(current);
-      next.add(subcategoryId);
-      return next;
-    });
-  }, []);
   const handleCatalogSubcategoryPress = React.useCallback((subcategory: Subcategory) => {
     const parentCategoryId = typeof subcategory.parentCategory === 'string'
       ? subcategory.parentCategory
@@ -536,8 +528,6 @@ const CategoriesScreen = () => {
                     category={category}
                     cardWidth={cardWidth}
                     styles={styles}
-                    failedImages={failedSubcategoryImages}
-                    onImageError={onCatalogImageError}
                     onPress={handleCatalogSubcategoryPress}
                   />
                 ))}
@@ -606,11 +596,7 @@ const CategoriesScreen = () => {
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
                     >
-                      {subcategory.image ? (
-                        <Image source={{ uri: subcategory.image }} style={styles.subcategoryImage} resizeMode="cover" />
-                      ) : (
-                        <View style={styles.subcategoryImageFallback}><Text style={styles.subcategoryFallbackEmoji}>🛍️</Text></View>
-                      )}
+                      <SubcategoryImage name={subcategory.name} image={subcategory.image} style={styles.subcategoryImage} fallbackFontSize={16} accessibilityLabel={`${subcategory.name} image`} />
                       <Text style={[styles.subcategoryName, selected && styles.subcategoryNameSelected]} numberOfLines={2}>{subcategory.name}</Text>
                       {selected ? <View style={styles.subcategorySelectedIndicator} /> : null}
                     </Pressable>
@@ -651,7 +637,7 @@ const CategoriesScreen = () => {
                     <Pressable style={styles.retryButton} onPress={() => refetchSubcategories()}><Text style={styles.retryButtonText}>{t('ui.categories.retry')}</Text></Pressable>
                   </View>
                 ) : !productQueryReady || productsLoading || loadedProductKey !== productRequestKey ? (
-                  <View style={{ paddingHorizontal: spacing.sm, paddingTop: spacing.md }}><View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>{[0, 1, 2, 3, 4, 5].map(i => <View key={i} style={{ width: '48%', marginBottom: spacing.md }}><Shimmer style={{ width: '100%', aspectRatio: 0.9, borderRadius: radius.lg }} /><SkeletonLine width="85%" style={{ marginTop: spacing.sm }} /><SkeletonLine width="55%" style={{ marginTop: spacing.xs }} /></View>)}</View></View>
+                  <View style={styles.productsSkeletonContainer}><View style={styles.productsSkeletonGrid}>{[0, 1, 2, 3, 4, 5].map(i => <View key={i} style={styles.productSkeletonCard}><Shimmer style={styles.productSkeletonImage} /><SkeletonLine width="85%" style={styles.productSkeletonTitle} /><SkeletonLine width="55%" style={styles.productSkeletonSubtitle} /></View>)}</View></View>
                 ) : productsError ? (
                   <View style={styles.productsState}>
                     <Text style={styles.emptyTitle}>{t('ui.categories.loadErrorTitle')}</Text>
@@ -827,15 +813,11 @@ const CategoryCatalogSection = React.memo(({
   category,
   cardWidth,
   styles,
-  failedImages,
-  onImageError,
   onPress,
 }: {
   category: CategoryCatalogItem;
   cardWidth: number;
   styles: CatalogStyles;
-  failedImages: Set<string>;
-  onImageError: (subcategoryId: string) => void;
   onPress: (subcategory: Subcategory) => void;
 }) => (
   <View style={styles.catalogSection}>
@@ -856,20 +838,7 @@ const CategoryCatalogSection = React.memo(({
                     accessibilityRole="button"
                     accessibilityLabel={subcategory.name}
                   >
-                    <View style={styles.catalogImageContainer}>
-                      {subcategory.image && !failedImages.has(subcategory._id) ? (
-                        <Image
-                          source={{ uri: subcategory.image }}
-                          style={styles.catalogImage}
-                          resizeMode="contain"
-                          onError={() => onImageError(subcategory._id)}
-                        />
-                      ) : (
-                        <View style={styles.catalogImageFallback}>
-                          <Text style={styles.catalogFallbackMark}>▧</Text>
-                        </View>
-                      )}
-                    </View>
+                    <SubcategoryImage name={subcategory.name} image={subcategory.image} style={styles.catalogImageContainer} imageStyle={styles.catalogImage} fallbackFontSize={24} accessibilityLabel={`${subcategory.name} image`} />
                     <Text style={styles.catalogSubcategoryName} numberOfLines={2} ellipsizeMode="tail">
                       {subcategory.name}
                     </Text>
@@ -976,8 +945,6 @@ const createStyles = (colors: ThemeColors) =>
   subcategoryCatalogCard: { flexGrow: 0, flexShrink: 0, alignItems: 'center' as const },
   catalogImageContainer: { width: '100%' as const, aspectRatio: 0.95, borderRadius: 13, overflow: 'hidden' as const, backgroundColor: '#E4F2F3', alignItems: 'center' as const, justifyContent: 'center' as const },
   catalogImage: { width: '84%' as const, height: '84%' as const },
-  catalogImageFallback: { flex: 1, width: '100%' as const, alignItems: 'center' as const, justifyContent: 'center' as const },
-  catalogFallbackMark: { fontSize: 28, color: colors.grey100 },
   catalogSubcategoryName: { ...typography.captionRegular, color: colors.text, textAlign: 'center' as const, width: '100%' as const, marginTop: 6, lineHeight: 18, includeFontPadding: true },
   catalogHeadingSkeleton: { height: 22, borderRadius: radius.sm, backgroundColor: colors.grey50, marginBottom: 16 },
   catalogImageSkeleton: { width: '84%' as const, height: '84%' as const, borderRadius: radius.sm, backgroundColor: colors.grey50 },
@@ -1029,15 +996,6 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: radius.pill,
       backgroundColor: colors.grey50,
     },
-    subcategoryImageFallback: {
-      width: 52,
-      height: 52,
-      borderRadius: radius.pill,
-      alignItems: 'center' as const,
-      justifyContent: 'center' as const,
-      backgroundColor: colors.grey50,
-    },
-    subcategoryFallbackEmoji: { fontSize: 25 },
     subcategoryName: {
       ...typography.captionRegular,
       color: colors.text,
@@ -1092,6 +1050,12 @@ const createStyles = (colors: ThemeColors) =>
     retryButton: { marginTop: spacing.lg, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, borderRadius: radius.md, backgroundColor: colors.cyan },
     retryButtonText: { ...typography.body2Medium, color: colors.white },
     productsState: { flex: 1, minHeight: 180, alignItems: 'center' as const, justifyContent: 'center' as const, padding: spacing.md },
+    productsSkeletonContainer: { paddingHorizontal: spacing.sm, paddingTop: spacing.md },
+    productsSkeletonGrid: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, justifyContent: 'space-between' as const },
+    productSkeletonCard: { width: '48%' as const, marginBottom: spacing.md },
+    productSkeletonImage: { width: '100%' as const, aspectRatio: 0.9, borderRadius: radius.lg },
+    productSkeletonTitle: { marginTop: spacing.sm },
+    productSkeletonSubtitle: { marginTop: spacing.xs },
     emptyProductList: { flexGrow: 1 },
     listFooter: { alignSelf: 'center' as const, marginVertical: spacing.lg, padding: spacing.sm },
     categoryGrid: {

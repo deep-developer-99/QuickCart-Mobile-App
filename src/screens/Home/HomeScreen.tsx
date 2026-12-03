@@ -44,6 +44,7 @@ import {
 import { hasVariantDiscount, lowestPricedVariant, variantDiscountPercentage, variantSellingPrice } from '../../utils/variantPricing';
 import type { MobileBanner } from '../../api/quickCartApi';
 import HomeCategoryNavigation from '../../components/HomeCategoryNavigation';
+import SubcategoryImage from '../../components/SubcategoryImage';
 import CartAddedToast from '../../components/CartAddedToast';
 import CartQuantityControl from '../../components/CartQuantityControl';
 import VoiceSearchButton from '../../components/VoiceSearchButton';
@@ -747,7 +748,7 @@ const HomeScreen = () => {
           <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>{selectedNavigationItem?.name ?? 'Subcategories'}</Text></View>
           {selectedSubcategoriesLoading && !selectedSubcategories ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>{[0, 1, 2, 3, 4].map(i => <View key={i} style={styles.categoryCard}><Shimmer style={styles.categorySkeletonIcon} /><SkeletonLine width={48} height={8} style={styles.categorySkeletonLabel} /></View>)}</ScrollView> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categoryList}>
             {selectedSubcategoryItems.map(subcategory => <Pressable key={subcategory._id} style={styles.categoryCard} onPress={() => setSelectedSubcategoryId(current => current === subcategory._id ? null : subcategory._id)} accessibilityState={{ selected: selectedSubcategoryId === subcategory._id }}>
-              <View style={styles.categoryIcon}>{subcategory.image ? <Image source={{ uri: subcategory.image }} style={styles.categoryImage} resizeMode="contain" /> : <Text style={styles.categoryEmoji}>🛍️</Text>}</View>
+              <SubcategoryImage name={subcategory.name} image={subcategory.image} style={styles.categoryIcon} imageStyle={styles.categoryImage} fallbackFontSize={13} accessibilityLabel={`${subcategory.name} image`} />
               <Text style={[styles.categoryName, selectedSubcategoryId === subcategory._id && styles.selectedCategoryName]} numberOfLines={1}>{subcategory.name}</Text>
             </Pressable>)}
           </ScrollView>}
@@ -1089,6 +1090,7 @@ const createStyles = (colors: ThemeColors, _mode: ThemeMode) => ({
   categoryIcon: {
     width: 36,
     height: 36,
+    borderRadius: radius.sm,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
   },

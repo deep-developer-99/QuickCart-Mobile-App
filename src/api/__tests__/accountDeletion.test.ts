@@ -1,9 +1,3 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import { cartStorageKey } from "../../services/cartStorage";
-import { quickCartApi } from '../quickCartApi';
-import { logout, setCredentials } from '../../store/slices/authSlice';
-import { store } from '../../store/store';
-
 jest.mock('react-native-keychain', () => ({
   getGenericPassword: jest.fn(async () => ({ username: 'quickcart', password: 'test-token' })),
   resetGenericPassword: jest.fn(),
@@ -16,6 +10,18 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 const originalFetch = globalThis.fetch;
 
+globalThis.requestAnimationFrame = callback => {
+  Promise.resolve().then(() => callback(Date.now()));
+  return 0;
+};
+globalThis.cancelAnimationFrame = () => undefined;
+
+const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+const {cartStorageKey} = require('../../services/cartStorage');
+const {quickCartApi} = require('../quickCartApi');
+const {logout, setCredentials} = require('../../store/slices/authSlice');
+const {store} = require('../../store/store');
+
 beforeEach(() => {
   store.dispatch(setCredentials({
     user: { id: 'deletion-test-user', name: 'Customer', email: 'customer@example.test', role: 'user' },
@@ -23,10 +29,11 @@ beforeEach(() => {
   }));
 });
 
-afterEach(() => {
+afterEach(async () => {
   store.dispatch(logout());
   store.dispatch(quickCartApi.util.resetApiState());
   globalThis.fetch = originalFetch;
+  await Promise.resolve();
 });
 
 const jsonResponse = (data: unknown, status = 200) => new Response(JSON.stringify(data), {

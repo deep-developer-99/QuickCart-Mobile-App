@@ -85,8 +85,24 @@ yarn-error.log
 .env
 .env.local
 .env.development
+.env.development.local
 .env.production
+.env.production.local
 .env.test
+.env.test.local
+
+# Database backups and exports
+*.bson
+*.bson.gz
+*.archive
+*.archive.gz
+*.dump
+*.dump.gz
+*.backup
+*.bak
+*.sql.gz
+*.tar.gz
+*.tgz
 
 # VS Code personal settings
 .vscode/
