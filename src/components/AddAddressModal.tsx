@@ -20,6 +20,7 @@ import {
   type Address,
   type CreateAddressData,
   useCreateAddressMutation,
+  useUpdateAddressMutation,
 } from '../api/addressApi';
 import OpenStreetMapPicker from './OpenStreetMapPicker';
 import {
@@ -38,6 +39,7 @@ type Props = {
   hasExistingAddresses: boolean;
   onClose: () => void;
   onSaved: (address: Address) => void | Promise<void>;
+  editingAddress?: Address | null;
 };
 
 type LocationStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -236,11 +238,13 @@ export default function AddAddressModal({
   hasExistingAddresses,
   onClose,
   onSaved,
+  editingAddress,
 }: Props) {
   const { t } = useTranslation();
   const { theme } = useTheme();
   const styles = stylesFor(theme.colors);
   const [createAddress, { isLoading: saving }] = useCreateAddressMutation();
+  const [updateAddress, { isLoading: updating }] = useUpdateAddressMutation();
   const [form, setForm] = useState<CreateAddressData>(emptyForm);
   const [countryCode, setCountryCode] = useState('+91');
   const [countryOpen, setCountryOpen] = useState(false);
@@ -489,18 +493,19 @@ export default function AddAddressModal({
     autoDetectionStarted.current = true;
     const sessionId = ++locationSession.current;
     touched.current.clear();
-    setForm(emptyForm);
-    setCountryCode('+91');
+    const matchingCode = COUNTRY_CODES.find(({ code }) => editingAddress?.phone?.startsWith(code))?.code ?? '+91';
+    setForm(editingAddress ? { fullName: editingAddress.fullName, phone: editingAddress.phone.startsWith(matchingCode) ? editingAddress.phone.slice(matchingCode.length) : editingAddress.phone.replace(/^\+/, ''), addressLine: editingAddress.addressLine, city: editingAddress.city, state: editingAddress.state, pincode: editingAddress.pincode, latitude: editingAddress.latitude, longitude: editingAddress.longitude, isDefault: editingAddress.isDefault } : emptyForm);
+    setCountryCode(matchingCode);
     setCountryOpen(false);
-    setCoordinates(null);
-    setLocationStatus('idle');
+    setCoordinates(editingAddress?.latitude !== undefined && editingAddress.longitude !== undefined ? { latitude: editingAddress.latitude, longitude: editingAddress.longitude } : null);
+    setLocationStatus(editingAddress ? 'ready' : 'idle');
     setLocationError('');
     setSearchQuery('');
     setSearchResults([]);
     setSearchError('');
     setSearching(false);
-    detectLocation(sessionId);
-  }, [visible, detectLocation]);
+    if (!editingAddress) detectLocation(sessionId);
+  }, [visible, detectLocation, editingAddress]);
 
   const searchLocations = useCallback((value: string) => {
     setSearchQuery(value);
@@ -591,7 +596,7 @@ export default function AddAddressModal({
       return;
     }
     try {
-      const response = await createAddress({
+      const body = {
         ...form,
         fullName: form.fullName.trim(),
         phone,
@@ -599,8 +604,11 @@ export default function AddAddressModal({
         city: form.city.trim(),
         state: form.state.trim(),
         pincode: form.pincode.trim(),
-        isDefault: !hasExistingAddresses,
-      }).unwrap();
+        isDefault: editingAddress?.isDefault ?? !hasExistingAddresses,
+      };
+      const response = editingAddress
+        ? await updateAddress({ id: editingAddress._id, body }).unwrap()
+        : await createAddress(body).unwrap();
       await onSaved(response.data);
       onClose();
     } catch (error: any) {
@@ -627,7 +635,7 @@ export default function AddAddressModal({
         >
           <View style={styles.card}>
           <View style={styles.header}>
-            <Text style={styles.title}>{t('shipping.addNewAddress')}</Text>
+            <Text style={styles.title}>{editingAddress ? 'Edit address' : t('shipping.addNewAddress')}</Text>
             <Pressable
               style={styles.close}
               onPress={onClose}
@@ -854,14 +862,14 @@ export default function AddAddressModal({
               onFocus={scrollInputIntoView}
             />
             <Pressable
-              style={[styles.save, saving && styles.disabled]}
+              style={[styles.save, (saving || updating) && styles.disabled]}
               onPress={save}
-              disabled={saving}
+              disabled={saving || updating}
             >
-              {saving ? (
+              {saving || updating ? (
                 <ActivityIndicator color={theme.colors.control} />
               ) : (
-                <Text style={styles.saveText}>{t('shipping.saveAddress')}</Text>
+                <Text style={styles.saveText}>{editingAddress ? 'Update address' : t('shipping.saveAddress')}</Text>
               )}
             </Pressable>
           </ScrollView>

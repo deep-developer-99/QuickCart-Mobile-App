@@ -303,7 +303,7 @@ const ProductDetailsScreen = () => {
 
       <CartAddedToast
         visible={showAddedMessage}
-        onViewCart={() => navigation.navigate('Checkout')}
+        onViewCart={() => navigation.navigate('Cart')}
       />
 
       <SafeAreaView style={styles.bottomBar} edges={['bottom']}>

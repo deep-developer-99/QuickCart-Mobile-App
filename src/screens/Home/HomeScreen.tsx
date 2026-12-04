@@ -876,7 +876,7 @@ const HomeScreen = () => {
       </View>
       <CartAddedToast
         visible={showCartToast}
-        onViewCart={() => navigation.navigate('Checkout')}
+        onViewCart={() => navigation.navigate('Cart')}
       />
 
       <Modal

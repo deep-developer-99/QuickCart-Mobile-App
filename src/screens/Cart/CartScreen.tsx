@@ -21,6 +21,9 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { useDispatch, useSelector, useStore } from 'react-redux';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { deliveryAddressStorageKey } from '../../store/store';
+import { beginAddressHydration, hydrateAddress, selectDeliveryAddress } from '../../store/slices/deliveryAddressSlice';
 
 import EmptyCart from './EmptyCart';
 import { getVoucherInputScrollDelta } from './voucherKeyboard';
@@ -28,9 +31,12 @@ import BackButton from '../../components/common/BackButton';
 import { hasVariantDiscount, lowestPricedVariant, variantSellingPrice } from '../../utils/variantPricing';
 import type { CartItem, CartProduct } from '../../api/quickCartApi';
 import { useGetProductsQuery, useGetWishlistQuery } from '../../api/quickCartApi';
-import { useGetAddressesQuery } from '../../api/addressApi';
+import { addressApi, useGetAddressesQuery } from '../../api/addressApi';
 import ProductVariantBottomSheet from '../../components/ProductVariantBottomSheet';
 import ProductImage from '../../components/ProductImage';
+import SelectDeliveryAddressModal from '../../components/SelectDeliveryAddressModal';
+import AddAddressModal from '../../components/AddAddressModal';
+import type { Address } from '../../api/addressApi';
 import { useWishlistActions } from '../../hooks/useWishlistActions';
 import { moveCartLineToWishlist } from './moveCartLineToWishlist';
 import type { RootState, AppDispatch } from '../../store/store';
@@ -51,6 +57,7 @@ const CartScreen = () => {
   const dispatch = useDispatch<AppDispatch>();
   const store = useStore<RootState>();
   const userId = useSelector((state: RootState) => state.auth.user?.id ?? null);
+  const addressSelection = useSelector((state: RootState) => state.deliveryAddress);
   const { items: savedItems, hydratedForUserId } = useSelector((state: RootState) => state.cart);
   const wishlistItems = useSelector((state: RootState) => state.wishlist.items);
   const confirmedWishlistItems = useSelector((state: RootState) => state.wishlist.confirmedItems);
@@ -65,6 +72,21 @@ const CartScreen = () => {
   const [movingProductIds, setMovingProductIds] = useState<string[]>([]);
   const movingProductKeysRef = useRef(new Set<string>());
   const [selectedProduct, setSelectedProduct] = useState<CartProduct | null>(null);
+  const [addressPickerVisible, setAddressPickerVisible] = useState(false);
+  const [addAddressVisible, setAddAddressVisible] = useState(false);
+  const selectedAddress = addressSelection.ownerId === userId && addressSelection.hydrated
+    ? addressResponse?.data.find(address => address._id === addressSelection.selectedId) ?? null
+    : null;
+  useEffect(() => {
+    if (!userId || (addressSelection.ownerId === userId && addressSelection.hydrated)) return;
+    if (addressSelection.ownerId !== userId) dispatch(beginAddressHydration(userId));
+    let cancelled = false;
+    AsyncStorage.getItem(deliveryAddressStorageKey(userId)).then(addressId => {
+      if (!cancelled && store.getState().auth.user?.id === userId && !store.getState().deliveryAddress.hydrated) dispatch(hydrateAddress({ userId, addressId }));
+    }).catch(() => { if (!cancelled) dispatch(hydrateAddress({ userId, addressId: null })); });
+    return () => { cancelled = true; };
+  }, [userId, addressSelection.ownerId, addressSelection.hydrated, dispatch, store]);
+  const [editingAddress, setEditingAddress] = useState<Address | null>(null);
   const [voucherVisible, setVoucherVisible] = useState(false);
   const [voucherCode, setVoucherCode] = useState('');
   const voucherScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -156,7 +178,13 @@ const CartScreen = () => {
       .slice(0, 8);
   }, [items, recommendationResponse]);
   const addresses = addressResponse?.data ?? [];
-  const defaultAddress = addresses.find(address => address.isDefault) ?? addresses[0];
+  useEffect(() => {
+    if (!userId || !addressResponse || !addressSelection.hydrated || addressSelection.ownerId !== userId || !addressSelection.selectedId) return;
+    if (!addressResponse.data.some(address => address._id === addressSelection.selectedId)) dispatch(selectDeliveryAddress({ userId, addressId: null }));
+  }, [userId, addressResponse, addressSelection, dispatch]);
+  const defaultAddress = addresses.find(address => address._id === selectedAddress?._id)
+    ?? addresses.find(address => address.isDefault)
+    ?? addresses[0];
   const confirmedWishlist = wishlistItems.filter(product => confirmedWishlistIds.has(product._id));
   const cartSavings = useMemo(() => items.reduce((sum, item) => {
     const variant = item.product?.variants?.find(entry => entry._id === item.variantId);
@@ -359,21 +387,66 @@ const CartScreen = () => {
           </ScrollView>
 
           <View style={[styles.checkoutContainer, { paddingBottom: spacing.md + insets.bottom }]}>
-            <Pressable style={styles.addressRow} onPress={() => navigation.navigate('Checkout')} accessibilityRole="button">
+            <Pressable style={styles.addressRow} onPress={() => setAddressPickerVisible(true)} accessibilityRole="button">
               <View style={styles.addressIcon}><Text style={styles.addressIconText}>⌂</Text></View>
               <View style={styles.addressCopy}>
-                <Text style={styles.addressTitle}>{defaultAddress ? 'Default delivery address' : 'Select delivery address'}</Text>
+                <Text style={styles.addressTitle}>{selectedAddress ? 'Delivery address' : defaultAddress ? 'Default delivery address' : 'Select delivery address'}</Text>
                 <Text style={styles.addressText} numberOfLines={1}>{defaultAddress ? `${defaultAddress.addressLine}, ${defaultAddress.city}` : 'Choose an address at checkout'}</Text>
               </View>
               <Text style={styles.addressChange}>Change</Text>
             </Pressable>
-            <Pressable style={styles.checkoutButton} onPress={() => navigation.navigate('Checkout')} accessibilityRole="button">
+            <Pressable style={styles.checkoutButton} onPress={() => {
+              if (!addressSelection.hydrated || addressSelection.ownerId !== userId) return;
+              if (!defaultAddress || !userId || items.length === 0) { setAddressPickerVisible(true); return; }
+              navigation.navigate('Checkout', { addressId: defaultAddress._id });
+            }} disabled={!userId || !addressSelection.hydrated || addressSelection.ownerId !== userId} accessibilityRole="button">
               <View style={styles.checkoutAmount}><Text style={styles.checkoutTotal}>₹{total.toFixed(2)}</Text><Text style={styles.checkoutTotalLabel}>TOTAL</Text></View>
-              <Text style={styles.checkoutText}>Proceed  ›</Text>
+              <Text style={styles.checkoutText}>{addressSelection.hydrated ? 'Proceed  ›' : 'Loading address…'}</Text>
             </Pressable>
           </View>
         </>
       )}
+
+      <SelectDeliveryAddressModal
+        visible={addressPickerVisible}
+        selectedAddressId={defaultAddress?._id}
+        onClose={() => setAddressPickerVisible(false)}
+        onSelect={address => {
+          if (userId) dispatch(selectDeliveryAddress({ userId, addressId: address._id }));
+          setAddressPickerVisible(false);
+        }}
+        onAddAddress={() => {
+          setEditingAddress(null);
+          setAddressPickerVisible(false);
+          setAddAddressVisible(true);
+        }}
+        onEditAddress={address => {
+          setEditingAddress(address);
+          setAddressPickerVisible(false);
+          setAddAddressVisible(true);
+        }}
+      />
+      <AddAddressModal
+        visible={addAddressVisible}
+        editingAddress={editingAddress}
+        hasExistingAddresses={addresses.length > 0}
+        onClose={() => {
+          setAddAddressVisible(false);
+          setEditingAddress(null);
+          setAddressPickerVisible(true);
+        }}
+        onSaved={address => {
+          dispatch(addressApi.util.updateQueryData('getAddresses', undefined, draft => {
+            const existingIndex = draft.data.findIndex(item => item._id === address._id);
+            if (existingIndex >= 0) draft.data[existingIndex] = address;
+            else draft.data.unshift(address);
+          }));
+          if (userId && (!editingAddress || selectedAddress?._id === address._id)) dispatch(selectDeliveryAddress({ userId, addressId: address._id }));
+          setAddAddressVisible(false);
+          if (editingAddress) setAddressPickerVisible(true);
+          setEditingAddress(null);
+        }}
+      />
 
       <Modal
         visible={voucherVisible}

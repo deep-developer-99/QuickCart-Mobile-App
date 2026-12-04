@@ -53,7 +53,7 @@ export type RootStackParamList = {
     productId: string;
   };
 
-  Checkout: undefined;
+  Checkout: { addressId: string };
   Cart: undefined;
   ShippingAddress: undefined;
   DeleteAccount: undefined;

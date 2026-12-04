@@ -698,7 +698,7 @@ const CategoriesScreen = () => {
         />
         <CartAddedToast
           visible={showCartToast}
-          onViewCart={() => navigation.navigate('Checkout')}
+          onViewCart={() => navigation.navigate('Cart')}
         />
       </View>
     </SafeAreaView>

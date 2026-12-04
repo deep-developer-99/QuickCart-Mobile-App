@@ -7,6 +7,26 @@ import cartReducer from './slices/cartSlice';
 import wishlistReducer from './slices/wishlistSlice';
 import type { CartState } from './slices/cartSlice';
 import { writeLocalCart } from '../services/cartStorage';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import deliveryAddressReducer, { selectDeliveryAddress } from './slices/deliveryAddressSlice';
+
+export const deliveryAddressStorageKey = (userId: string) => `quickcart:selected-delivery-address:${userId}`;
+const deliveryAddressPersistence: Middleware = api => next => action => {
+  const previousOwner = (api.getState() as { auth: { user: { id: string } | null } }).auth.user?.id;
+  const result = next(action);
+  if (selectDeliveryAddress.match(action)) {
+    const userId = (api.getState() as { auth: { user: { id: string } | null } }).auth.user?.id;
+    if (userId === action.payload.userId) {
+      const key = deliveryAddressStorageKey(userId);
+      const operation = action.payload.addressId ? AsyncStorage.setItem(key, action.payload.addressId) : AsyncStorage.removeItem(key);
+      operation.catch(error => console.warn('Unable to persist selected address:', error));
+    }
+  }
+  if ((logout.match(action) || setCredentials.match(action) && previousOwner !== action.payload.user.id) && previousOwner) {
+    AsyncStorage.removeItem(deliveryAddressStorageKey(previousOwner)).catch(error => console.warn('Unable to clear selected address:', error));
+  }
+  return result;
+};
 
 const CART_PERSIST_DEBOUNCE_MS = 300;
 let cartWriteQueue: Promise<void> = Promise.resolve();
@@ -71,11 +91,13 @@ export const store = configureStore({
     auth: authReducer,
     cart: cartReducer,
     wishlist: wishlistReducer,
+    deliveryAddress: deliveryAddressReducer,
     [quickCartApi.reducerPath]: quickCartApi.reducer,
   },
   middleware: getDefaultMiddleware =>
     getDefaultMiddleware().concat(
       cartPersistenceMiddleware,
+      deliveryAddressPersistence,
       clearUserApiCacheMiddleware,
       quickCartApi.middleware,
     ),

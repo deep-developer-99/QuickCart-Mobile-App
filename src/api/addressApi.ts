@@ -9,6 +9,7 @@ export interface Address {
   city: string;
   state: string;
   pincode: string;
+  addressType?: 'Home' | 'Work' | 'Hotel' | 'Other';
   latitude?: number;
   longitude?: number;
   isDefault: boolean;
@@ -48,8 +49,11 @@ export const addressApi = quickCartApi.injectEndpoints({
     createAddress: builder.mutation<AddressResponse, CreateAddressData>({
       query: body => ({ url: '/addresses', method: 'POST', body }),
     }),
+    updateAddress: builder.mutation<AddressResponse, { id: string; body: CreateAddressData }>({
+      query: ({ id, body }) => ({ url: `/addresses/${id}`, method: 'PUT', body }),
+    }),
   }),
   overrideExisting: false,
 });
 
-export const { useGetAddressesQuery, useCreateAddressMutation } = addressApi;
+export const { useGetAddressesQuery, useCreateAddressMutation, useUpdateAddressMutation } = addressApi;

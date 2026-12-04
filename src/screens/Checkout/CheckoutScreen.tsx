@@ -1,5 +1,6 @@
 import { AppText as Text } from '../../components/AppText';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -9,7 +10,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -17,30 +18,29 @@ import {
   type Address,
   useGetAddressesQuery,
 } from '../../api/addressApi';
-import AddAddressModal from '../../components/AddAddressModal';
-import ProductImage from '../../components/ProductImage';
 import BackButton from '../../components/common/BackButton';
 import {
   useCreateOrderMutation,
   useGetCheckoutSummaryMutation,
+  type CheckoutSummaryResponse,
 } from '../../api/orderApi';
 import {
   useCreateCashfreeSessionMutation,
   useVerifyCashfreePaymentMutation,
 } from '../../api/cashfreePaymentApi';
 import { startCashfreeTransaction } from '../../services/cashfreePaymentService';
-import type { CartItem } from '../../api/quickCartApi';
 import type { RootState, AppDispatch } from '../../store/store';
 import { removePurchasedCartLines } from '../../store/slices/cartSlice';
-import { hasVariantDiscount, variantDiscountPercentage, variantSellingPrice } from '../../utils/variantPricing';
+import { variantSellingPrice } from '../../utils/variantPricing';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import { useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import OrderSuccessIllustration from '../../assets/checkout/order-success.svg';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Checkout'>;
+const pendingPaymentKey = (userId: string) => `quickcart:pending-payment:${userId}`;
 
-type Step = 'shipping' | 'payment' | 'review' | 'success';
+type Step = 'payment' | 'success';
 type PaymentMethod =
   | 'COD'
   | 'UPI_GPAY'
@@ -50,15 +50,14 @@ type PaymentMethod =
   | 'CARD'
   | 'WALLET';
 
-export default function CheckoutScreen({ navigation }: Props) {
+export default function CheckoutScreen({ navigation, route }: Props) {
   const { t } = useTranslation();
   const styles = useStyles();
-  const insets = useSafeAreaInsets();
   const dispatch = useDispatch<AppDispatch>();
   const userId = useSelector((state: RootState) => state.auth.user?.id ?? '');
   const { items, hydratedForUserId } = useSelector((state: RootState) => state.cart);
   const cartLoading = Boolean(userId && hydratedForUserId !== userId);
-  const { data: addressResponse, isLoading: addressLoading, refetch: refetchAddresses } =
+  const { data: addressResponse, isLoading: addressLoading } =
     useGetAddressesQuery();
   const [createOrder, { isLoading: placingCartOrder }] =
     useCreateOrderMutation();
@@ -70,19 +69,46 @@ export default function CheckoutScreen({ navigation }: Props) {
 
   const cartLines = items.flatMap(item => item.product?._id && item.variantId ? [{ productId: item.product._id, variantId: item.variantId, quantity: item.quantity }] : []);
   const cartLinesKey = JSON.stringify(cartLines);
-  const [verifiedSummary, setVerifiedSummary] = useState<{ success: boolean; data: { subtotal: number; shippingAmount: number; totalAmount: number; items: Array<{ productId: string; variantId: string; sellingPrice: number; name: string }> } } | null>(null);
+  const summaryIdentity = `${userId}:${cartLinesKey}`;
+  const submissionInProgress = useRef(false);
+  const unresolvedPayment = useRef(false);
+  const [pendingPaymentId, setPendingPaymentId] = useState<string | null>(null);
+  const [pendingCartLines, setPendingCartLines] = useState<typeof cartLines>([]);
+  const [paymentReferenceLoaded, setPaymentReferenceLoaded] = useState(false);
+  React.useEffect(() => {
+    let current = true;
+    if (!userId) { setPaymentReferenceLoaded(false); return; }
+    setPaymentReferenceLoaded(false);
+    AsyncStorage.getItem(pendingPaymentKey(userId)).then(stored => {
+      if (!current) return;
+      const saved = stored ? JSON.parse(stored) as { paymentId: string; items: typeof cartLines } : null;
+      const paymentId = saved?.paymentId ?? null;
+      setPendingCartLines(saved?.items ?? []);
+      setPendingPaymentId(paymentId);
+      unresolvedPayment.current = Boolean(paymentId);
+      setPaymentReferenceLoaded(true);
+    }).catch(() => { if (current) setPaymentReferenceLoaded(true); });
+    return () => { current = false; };
+  }, [userId]);
+  const [verifiedIdentity, setVerifiedIdentity] = useState<string | null>(null);
+  const [verifiedSummary, setVerifiedSummary] = useState<CheckoutSummaryResponse | null>(null);
   const [priceChangesAccepted, setPriceChangesAccepted] = useState(false);
   const [checkoutValidationError, setCheckoutValidationError] = useState('');
   React.useEffect(() => {
-    if (!userId || cartLoading || cartLines.length === 0) { setVerifiedSummary(null); return; }
+    if (!userId || cartLoading || cartLines.length === 0) { setVerifiedSummary(null); setVerifiedIdentity(null); return; }
+    let current = true;
+    setVerifiedIdentity(null);
+    setVerifiedSummary(null);
     setCheckoutValidationError('');
     getCheckoutSummary({ items: cartLines }).unwrap()
-      .then(summary => { setVerifiedSummary(summary); setPriceChangesAccepted(false); setCheckoutValidationError(''); })
+      .then(summary => { if (current) { setVerifiedSummary(summary); setVerifiedIdentity(summaryIdentity); setPriceChangesAccepted(false); setCheckoutValidationError(''); } })
       .catch(error => {
+        if (!current) return;
         console.warn('Checkout cart validation failed:', error);
         setVerifiedSummary(null);
         setCheckoutValidationError(error?.data?.message ?? 'Unable to verify current prices and stock. Check your connection and try again.');
       });
+    return () => { current = false; };
   // cartLinesKey represents the stable line identifiers and quantities.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cartLinesKey, cartLoading, getCheckoutSummary, userId]);
@@ -94,37 +120,26 @@ export default function CheckoutScreen({ navigation }: Props) {
     creatingCashfreeSession ||
     verifyingCashfreePayment;
 
-  const [step, setStep] = useState<Step>('shipping');
-  const [addressId, setAddressId] = useState('');
-  const [payment, setPayment] = useState<PaymentMethod>('COD');
-  const isOnlinePayment = payment !== 'COD';
+  const [step, setStep] = useState<Step>('payment');
+  const addressId = route.params.addressId;
+  const [payment, setPayment] = useState<PaymentMethod | null>(null);
+  const isOnlinePayment = payment !== null && payment !== 'COD';
 
-  const [addressModalOpen, setAddressModalOpen] = useState(false);
 
-  const localSubtotal = items.reduce((sum, item) => {
-    const price = variantSellingPrice(item.product.variants?.find(variant => variant._id === item.variantId));
-    return sum + price * item.quantity;
-  }, 0);
-
-  const subtotal = verifiedSummary?.data.subtotal ?? localSubtotal;
-  const shipping = verifiedSummary?.data.shippingAmount ?? (localSubtotal > 0 && localSubtotal <= 99 ? 40 : 0);
-  const total = verifiedSummary?.data.totalAmount ?? subtotal + shipping;
+  const total = verifiedSummary?.data.totalAmount ?? 0;
   const changedPrices = (verifiedSummary?.data.items ?? []).filter(verified => {
     const local = items.find(item => item.product._id === verified.productId && item.variantId === verified.variantId);
     const localPrice = local ? variantSellingPrice(local.product.variants?.find(variant => variant._id === local.variantId)) : 0;
     return Math.abs(localPrice - verified.sellingPrice) > 0.009;
   });
+  const summaryLinesMatch = Boolean(verifiedSummary && verifiedSummary.data.items.length === cartLines.length && cartLines.every(line => verifiedSummary.data.items.some(item => item.productId === line.productId && item.variantId === line.variantId && item.quantity === line.quantity)));
   const hasUnacceptedPriceChanges = changedPrices.length > 0 && !priceChangesAccepted;
 
   const selectedAddress = addresses.find(address => address._id === addressId);
 
-  const selectAddress = (address: Address) => {
-    setAddressId(address._id);
-    setStep('payment');
-  };
-
   const placeOrder = async () => {
-    if (!addressId) {
+    if (submissionInProgress.current || unresolvedPayment.current) return;
+    if (!addressId || !addresses.some(address => address._id === addressId)) {
       Alert.alert(
         t('ui.checkout.selectAddress'),
         t('ui.checkout.selectAddressMessage'),
@@ -139,15 +154,17 @@ export default function CheckoutScreen({ navigation }: Props) {
       );
       return;
     }
-    if (!verifiedSummary) {
+    if (!verifiedSummary || verifiedIdentity !== summaryIdentity || verifyingCart || !summaryLinesMatch) {
       Alert.alert(t('ui.checkout.paymentStatusUnavailable'), 'Current prices and stock are still being checked. Please try again.');
       return;
     }
+    if (!payment) return;
     if (hasUnacceptedPriceChanges) {
       Alert.alert(t('ui.checkout.reviewOrder'), 'Review and accept the updated item prices before continuing.');
       return;
     }
 
+    submissionInProgress.current = true;
     try {
       if (isOnlinePayment) {
         const session = await createCashfreeSession({
@@ -157,6 +174,10 @@ export default function CheckoutScreen({ navigation }: Props) {
           items: cartLines,
           expectedTotal: verifiedSummary.data.totalAmount,
         }).unwrap();
+        unresolvedPayment.current = true;
+        setPendingPaymentId(session.data.paymentId);
+        setPendingCartLines(cartLines);
+        await AsyncStorage.setItem(pendingPaymentKey(userId), JSON.stringify({ paymentId: session.data.paymentId, items: cartLines }));
 
         // Cashfree's SDK callback is not proof of payment. Always verify with our backend.
         try {
@@ -175,6 +196,9 @@ export default function CheckoutScreen({ navigation }: Props) {
         }).unwrap();
 
         if (verification.data.status === 'paid') {
+          unresolvedPayment.current = false;
+          setPendingPaymentId(null);
+          await AsyncStorage.removeItem(pendingPaymentKey(userId));
           dispatch(removePurchasedCartLines({ userId, items: cartLines }));
           setStep('success');
           return;
@@ -200,6 +224,9 @@ export default function CheckoutScreen({ navigation }: Props) {
           t('ui.checkout.paymentNotCompleted'),
           t('ui.checkout.paymentNotConfirmed'),
         );
+        unresolvedPayment.current = false;
+        setPendingPaymentId(null);
+        await AsyncStorage.removeItem(pendingPaymentKey(userId));
         return;
       }
 
@@ -223,24 +250,36 @@ export default function CheckoutScreen({ navigation }: Props) {
             ? t('ui.checkout.paymentCheckAgain')
             : t('ui.checkout.unableToPlaceOrder')),
       );
+    } finally {
+      submissionInProgress.current = false;
     }
   };
 
-  const goBack = () => {
-    if (step === 'shipping') {
-      navigation.goBack();
-      return;
-    }
-
-    if (step === 'payment') {
-      setStep('shipping');
-      return;
-    }
-
-    if (step === 'review') {
-      setStep('payment');
-    }
+  const checkPendingPayment = async () => {
+    if (!pendingPaymentId || submissionInProgress.current) return;
+    submissionInProgress.current = true;
+    try {
+      const verification = await verifyCashfreePayment({ paymentId: pendingPaymentId }).unwrap();
+      if (verification.data.status === 'paid') {
+        await AsyncStorage.removeItem(pendingPaymentKey(userId));
+        unresolvedPayment.current = false;
+        setPendingPaymentId(null);
+        dispatch(removePurchasedCartLines({ userId, items: pendingCartLines }));
+        setStep('success');
+      } else if (verification.data.status === 'failed') {
+        await AsyncStorage.removeItem(pendingPaymentKey(userId));
+        unresolvedPayment.current = false;
+        setPendingPaymentId(null);
+        Alert.alert(t('ui.checkout.paymentNotCompleted'), t('ui.checkout.paymentNotConfirmed'));
+      } else {
+        Alert.alert(t('ui.checkout.paymentProcessing'), verification.data.status === 'paid_needs_review' ? t('ui.checkout.paymentReview') : t('ui.checkout.paymentPending'));
+      }
+    } catch {
+      Alert.alert(t('ui.checkout.paymentStatusUnavailable'), t('ui.checkout.paymentCheckAgain'));
+    } finally { submissionInProgress.current = false; }
   };
+
+  const goBack = () => navigation.goBack();
 
   if (cartLoading || addressLoading || (items.length > 0 && verifyingCart && !verifiedSummary)) {
     return (
@@ -298,98 +337,31 @@ export default function CheckoutScreen({ navigation }: Props) {
     );
   }
 
-  const currentStep = step === 'shipping' ? 0 : step === 'payment' ? 1 : 2;
-
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <Header title={t('ui.checkout.title')} onBack={goBack} />
-
-      <Steps
-        current={currentStep}
-        onPress={index => {
-          if (index === 0) {
-            setStep('shipping');
-          } else if (index === 1 && addressId) {
-            setStep('payment');
-          } else if (index === 2 && addressId) {
-            setStep('review');
-          }
-        }}
-      />
+        <Header title={t('ui.checkout.payment')} onBack={goBack} />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[
-          styles.content,
-          step === 'review' && styles.reviewContent,
-        ]}
-      >
-        {step === 'shipping' && (
+        contentContainerStyle={styles.content}
+      >{step === 'payment' && (
           <>
-            <SectionTitle title={t('ui.checkout.shippingAddress')} />
-
-            {addresses.map(address => (
-              <AddressCard
-                key={address._id}
-                address={address}
-                selected={addressId === address._id}
-                onPress={() => selectAddress(address)}
-              />
-            ))}
-            <Button
-              title={t('ui.checkout.addNewAddress')}
-              onPress={() => setAddressModalOpen(true)}
-            />
-          </>
-        )}
-
-        {step === 'payment' && (
-          <>
-            <SectionTitle title={t('ui.checkout.payment')} />
-
-            <View style={styles.paymentSection}>
-              <Text style={styles.paymentGroupTitle}>{t('ui.checkout.upi')}</Text>
-              <Text style={styles.paymentGroupSubtitle}>
-                {t('ui.checkout.chooseUpi')}
-              </Text>
-
-              <View style={styles.upiGrid}>
-                <UpiAppCard
-                  title="Google Pay"
-                  shortLabel="G"
-                  selected={payment === 'UPI_GPAY'}
-                  onPress={() => setPayment('UPI_GPAY')}
-                  color="#4285F4"
-                />
-                <UpiAppCard
-                  title="PhonePe"
-                  shortLabel="पे"
-                  selected={payment === 'UPI_PHONEPE'}
-                  onPress={() => setPayment('UPI_PHONEPE')}
-                  color="#5F259F"
-                />
-                <UpiAppCard
-                  title="Paytm"
-                  shortLabel="P"
-                  selected={payment === 'UPI_PAYTM'}
-                  onPress={() => setPayment('UPI_PAYTM')}
-                  color="#00A5E5"
-                />
-              </View>
-
-              <MethodRow
-                title={t('ui.checkout.payOtherUpi')}
-                subtitle={t('ui.checkout.secureUpi')}
-                icon="↗"
-                selected={payment === 'UPI_OTHER'}
-                onPress={() => setPayment('UPI_OTHER')}
-              />
+            <View style={styles.reviewCard}>
+              <Text style={styles.reviewLabel}>Amount to pay</Text>
+              <Text style={styles.reviewValue}>{verifiedSummary ? `₹${total.toFixed(2)}` : 'Verifying total…'}</Text>
             </View>
 
             <View style={styles.paymentSection}>
               <Text style={styles.paymentGroupTitle}>
-                {t('ui.checkout.otherMethods')}
+                {t('ui.checkout.payment')}
               </Text>
+              <MethodRow
+                title="UPI"
+                subtitle="Choose an available UPI app in secure Cashfree checkout"
+                icon="↗"
+                selected={payment === 'UPI_OTHER'}
+                onPress={() => setPayment('UPI_OTHER')}
+              />
               <MethodRow
                 title={t('ui.checkout.cards')}
                 subtitle={t('ui.checkout.supportedCards')}
@@ -398,8 +370,8 @@ export default function CheckoutScreen({ navigation }: Props) {
                 onPress={() => setPayment('CARD')}
               />
               <MethodRow
-                title={t('ui.checkout.wallet')}
-                subtitle={t('ui.checkout.supportedWallet')}
+                title="Other online methods"
+                subtitle="Availability depends on your Cashfree checkout"
                 icon="▣"
                 selected={payment === 'WALLET'}
                 onPress={() => setPayment('WALLET')}
@@ -418,74 +390,27 @@ export default function CheckoutScreen({ navigation }: Props) {
             )}
 
             {checkoutValidationError ? <Text style={styles.paymentNotice}>{checkoutValidationError}</Text> : null}
+            {verifiedSummary && !summaryLinesMatch && <Text style={styles.paymentNotice}>Cart quantities changed. Return to Cart and review your items before payment.</Text>}
+            {pendingPaymentId && <View style={styles.reviewCard}>
+              <Text style={styles.reviewLabel}>Payment status pending</Text>
+              <Text style={styles.reviewText}>Check the previous payment before starting another order.</Text>
+              <Button title="Check payment status" onPress={checkPendingPayment} disabled={placingOrder} />
+            </View>}
 
-            <Summary
-              items={items}
-              subtotal={subtotal}
-              shipping={shipping}
-              total={total}
-              verifiedItems={verifiedSummary?.data.items}
-            />
-
-            {checkoutValidationError ? <Text style={styles.paymentNotice}>{checkoutValidationError}</Text> : null}
-
-            <Button title={t('ui.checkout.continue')} onPress={() => setStep('review')} />
+            {changedPrices.length > 0 && <View style={styles.reviewCard}>
+              <Text style={styles.reviewLabel}>Some item prices changed</Text>
+              {changedPrices.map(item => {
+                const local = items.find(entry => entry.product._id === item.productId && entry.variantId === item.variantId);
+                const previousPrice = local ? variantSellingPrice(local.product.variants?.find(variant => variant._id === item.variantId)) : 0;
+                return <Text key={`${item.productId}:${item.variantId}`} style={styles.reviewText}>{item.name}: ₹{previousPrice.toFixed(2)} → ₹{item.sellingPrice.toFixed(2)}</Text>;
+              })}
+              {!priceChangesAccepted && <Button title="Accept updated prices" onPress={() => setPriceChangesAccepted(true)} />}
+            </View>}
           </>
-        )}
+        )}</ScrollView>
 
-        {step === 'review' && (
-          <>
-            <SectionTitle title={t('ui.checkout.reviewOrder')} />
-
-            <View style={styles.reviewCard}>
-              <Text style={styles.reviewLabel}>{t('ui.checkout.shippingAddress')}</Text>
-
-              {selectedAddress ? (
-                <>
-                  <Text style={styles.reviewValue}>
-                    {selectedAddress.fullName}
-                  </Text>
-                  <Text style={styles.reviewText}>{selectedAddress.phone}</Text>
-                  <Text style={styles.reviewText}>
-                    {selectedAddress.addressLine}
-                  </Text>
-                  <Text style={styles.reviewText}>
-                    {selectedAddress.city}, {selectedAddress.state} -{' '}
-                    {selectedAddress.pincode}
-                  </Text>
-                </>
-              ) : (
-                <Text style={styles.muted}>{t('ui.checkout.noAddress')}</Text>
-              )}
-            </View>
-
-            {changedPrices.length > 0 && (
-              <View style={styles.reviewCard}>
-                <Text style={styles.reviewLabel}>Some item prices changed</Text>
-                {changedPrices.map(item => {
-                  const local = items.find(entry => entry.product._id === item.productId && entry.variantId === item.variantId);
-                  const oldPrice = local ? variantSellingPrice(local.product.variants?.find(entry => entry._id === item.variantId)) : 0;
-                  return <Text key={`${item.productId}:${item.variantId}`} style={styles.reviewText}>{item.name}: ₹{oldPrice.toFixed(2)} → ₹{item.sellingPrice.toFixed(2)}</Text>;
-                })}
-                {!priceChangesAccepted ? (
-                  <Button title="Review and accept updated prices" onPress={() => setPriceChangesAccepted(true)} />
-                ) : <Text style={styles.reviewText}>Updated prices accepted.</Text>}
-              </View>
-            )}
-
-          </>
-        )}
-      </ScrollView>
-
-      {step === 'review' && (
-        <View style={[styles.reviewFooter, { paddingBottom: insets.bottom }]}>
-          <Summary
-            items={items}
-            subtotal={subtotal}
-            shipping={shipping}
-            total={total}
-            verifiedItems={verifiedSummary?.data.items}
-          />
+      {step === 'payment' && (
+        <View style={styles.reviewFooter}>
           <Button
             title={
               placingOrder
@@ -496,25 +421,12 @@ export default function CheckoutScreen({ navigation }: Props) {
                 ? t('ui.checkout.payAmount', { amount: total.toFixed(2) })
                 : t('ui.checkout.placeOrder')
             }
-            disabled={placingOrder || !verifiedSummary || hasUnacceptedPriceChanges}
+            disabled={placingOrder || !paymentReferenceLoaded || Boolean(pendingPaymentId) || !payment || !verifiedSummary || verifiedIdentity !== summaryIdentity || !summaryLinesMatch || hasUnacceptedPriceChanges || !selectedAddress}
             onPress={placeOrder}
           />
         </View>
       )}
 
-      <AddAddressModal
-        visible={addressModalOpen}
-        hasExistingAddresses={addresses.length > 0}
-        onClose={() => setAddressModalOpen(false)}
-        onSaved={async address => {
-          const refreshed = await refetchAddresses();
-          const savedAddress = refreshed.data?.data.find(
-            item => item._id === address._id,
-          );
-          setAddressId(savedAddress?._id ?? address._id);
-          setStep('payment');
-        }}
-      />
     </SafeAreaView>
   );
 }
@@ -527,131 +439,6 @@ function Header({ title, onBack }: { title: string; onBack: () => void }) {
       <Text style={styles.headerTitle}>{title}</Text>
       <View style={styles.headerSpacer} />
     </View>
-  );
-}
-
-function Steps({
-  current,
-  onPress,
-}: {
-  current: number;
-  onPress: (index: number) => void;
-}) {
-  const { t } = useTranslation();
-  const styles = useStyles();
-  const labels = [t('ui.checkout.shippingAddress'), t('ui.checkout.payment'), t('ui.checkout.reviewOrder')];
-
-  return (
-    <View style={styles.steps}>
-      {labels.map((label, index) => (
-        <React.Fragment key={label}>
-          <Pressable onPress={() => onPress(index)} style={styles.step}>
-            <View
-              style={[
-                styles.circle,
-                index === current && styles.circleCurrent,
-                index < current && styles.circleDone,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.circleText,
-                  index <= current && styles.circleTextActive,
-                ]}
-              >
-                {index < current ? '✓' : index + 1}
-              </Text>
-            </View>
-
-            <Text
-              style={[
-                styles.stepLabel,
-                index === current && styles.currentLabel,
-                index < current && styles.doneLabel,
-              ]}
-            >
-              {label}
-            </Text>
-          </Pressable>
-
-          {index < labels.length - 1 && (
-            <View style={[styles.line, index < current && styles.doneLine]} />
-          )}
-        </React.Fragment>
-      ))}
-    </View>
-  );
-}
-
-function SectionTitle({ title }: { title: string }) {
-  const styles = useStyles();
-  return <Text style={styles.sectionTitle}>{title}</Text>;
-}
-
-function AddressCard({
-  address,
-  selected,
-  onPress,
-}: {
-  address: Address;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.address, selected && styles.addressSelected]}
-    >
-      <View style={styles.radio}>
-        {selected && <View style={styles.radioInner} />}
-      </View>
-
-      <View style={styles.addressContent}>
-        <Text style={styles.addressName}>{address.fullName}</Text>
-        <Text style={styles.addressText}>{address.phone}</Text>
-        <Text style={styles.addressText}>
-          {address.addressLine}, {address.city}
-        </Text>
-        <Text style={styles.addressText}>
-          {address.state} - {address.pincode}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
-function UpiAppCard({
-  title,
-  shortLabel,
-  selected,
-  onPress,
-  color,
-}: {
-  title: string;
-  shortLabel: string;
-  selected: boolean;
-  onPress: () => void;
-  color: string;
-}) {
-  const styles = useStyles();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[styles.upiAppCard, selected && styles.paymentSelected]}
-    >
-      <View style={[styles.upiAppIcon, { backgroundColor: color }]}>
-        <Text style={styles.upiAppIconText}>{shortLabel}</Text>
-      </View>
-      <Text numberOfLines={1} style={styles.upiAppTitle}>
-        {title}
-      </Text>
-      <View style={[styles.smallRadio, selected && styles.smallRadioSelected]}>
-        {selected && <View style={styles.smallRadioInner} />}
-      </View>
-    </Pressable>
   );
 }
 
@@ -687,91 +474,6 @@ function MethodRow({
         {selected && <View style={styles.radioInner} />}
       </View>
     </Pressable>
-  );
-}
-
-function Summary({
-  items,
-  subtotal,
-  shipping,
-  total,
-  verifiedItems,
-}: {
-  items: CartItem[];
-  subtotal: number;
-  shipping: number;
-  total: number;
-  verifiedItems?: Array<{ productId: string; variantId: string; sellingPrice: number }>;
-}) {
-  const { t } = useTranslation();
-  const styles = useStyles();
-  const originalSubtotal = items.reduce(
-    (sum, item) => sum + (item.product.variants?.find(variant => variant._id === item.variantId)?.price ?? 0) * item.quantity,
-    0,
-  );
-  const discount = Math.max(0, originalSubtotal - subtotal);
-
-  return (
-    <View style={styles.summary}>
-      <Text style={styles.summaryTitle}>{t('ui.checkout.orderInfo')}</Text>
-
-      {items.length > 0 ? (
-        <View style={styles.orderItems}>
-          {items.map(item => {
-            const variant = item.product.variants?.find(entry => entry._id === item.variantId);
-            const unitPrice = verifiedItems?.find(entry => entry.productId === item.product._id && entry.variantId === item.variantId)?.sellingPrice ?? variantSellingPrice(variant);
-            const itemTotal = unitPrice * item.quantity;
-            const imageUri = item.product.image || item.product.images?.[0];
-
-            return (
-              <View key={`${item.product._id}:${item.variantId ?? ''}`} style={styles.orderItem}>
-                <View style={styles.orderItemImageBox}>
-                  <ProductImage name={item.product.name} image={imageUri} style={styles.orderItemImage} accessibilityLabel={`${item.product.name} thumbnail`} />
-                </View>
-                <View style={styles.orderItemDetails}>
-                  <Text numberOfLines={2} style={styles.orderItemName}>
-                    {item.product.name || t('ui.checkout.productUnavailableItem')}
-                  </Text>
-                  {variant && <Text style={styles.orderItemMeta}>{variant.quantity} {variant.unit}</Text>}
-                  <Text style={styles.orderItemMeta}>
-                    {t('ui.checkout.qtyEach', { count: item.quantity, price: unitPrice.toFixed(2) })}
-                  </Text>
-                  {variant && hasVariantDiscount(variant) && <Text style={styles.orderItemMeta}><Text style={{ textDecorationLine: 'line-through' }}>{String.fromCharCode(0x20b9)}{variant.price.toFixed(2)}</Text> ({variantDiscountPercentage(variant)}% off)</Text>}
-                </View>
-                <Text style={styles.orderItemTotal}>₹{itemTotal.toFixed(2)}</Text>
-              </View>
-            );
-          })}
-        </View>
-      ) : (
-        <Text style={[styles.muted, styles.orderItemsEmpty]}>
-          {t('ui.checkout.noItems')}
-        </Text>
-      )}
-
-      <Row label={t('ui.checkout.subtotal')} value={`₹${subtotal.toFixed(2)}`} />
-
-      {discount > 0 ? (
-        <Row label={t('ui.checkout.discount')} value={`-₹${discount.toFixed(2)}`} />
-      ) : null}
-
-      <Row label={t('ui.checkout.shippingCost')} value={`₹${shipping.toFixed(2)}`} />
-
-      <View style={styles.total}>
-        <Text style={styles.totalLabel}>{t('ui.checkout.total')}</Text>
-        <Text style={styles.totalValue}>₹{total.toFixed(2)}</Text>
-      </View>
-    </View>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.row}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
-    </View>
   );
 }
 
