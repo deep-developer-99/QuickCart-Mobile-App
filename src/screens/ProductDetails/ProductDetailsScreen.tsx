@@ -4,7 +4,6 @@ import type { ThemeColors } from '../../theme';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Image,
   Pressable,
   ScrollView,
   Share,
@@ -29,6 +28,7 @@ import { useWishlistActions } from '../../hooks/useWishlistActions';
 import CartAddedToast from '../../components/CartAddedToast';
 import BackButton from '../../components/common/BackButton';
 import CartQuantityControl from '../../components/CartQuantityControl';
+import ProductImage from '../../components/ProductImage';
 import {
   createProductUrl,
   isValidProductId,
@@ -196,22 +196,10 @@ const ProductDetailsScreen = () => {
                 }
               }}
             >
-              {images.map((uri, index) => (
-                <Image
-                  key={`${uri}-${index}`}
-                  source={{ uri }}
-                  style={[
-                    styles.productImage,
-                    { width, height: imageSectionHeight + insets.top },
-                  ]}
-                  resizeMode="contain"
-                />
-              ))}
+              {images.map((uri, index) => <ProductImage key={`${uri}-${index}`} name={product.name} image={uri} style={[styles.productImage, { width, height: imageSectionHeight + insets.top }]} accessibilityLabel={`${product.name} image ${index + 1}`} />)}
             </ScrollView>
           ) : (
-            <View style={styles.imageFallback}>
-              <Text style={styles.fallbackText}>{t('ui.common.noImage')}</Text>
-            </View>
+            <ProductImage name={product.name} style={[styles.productImage, { width, height: imageSectionHeight + insets.top }]} accessibilityLabel={`${product.name} image`} />
           )}
 
           <View style={[styles.topControls, { top: insets.top + 10 }]}>

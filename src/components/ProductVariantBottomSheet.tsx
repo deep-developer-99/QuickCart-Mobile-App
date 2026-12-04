@@ -1,11 +1,12 @@
 import React from 'react';
-import { Animated, Dimensions, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, Dimensions, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useDispatch, useSelector } from 'react-redux';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText as Text } from './AppText';
 import { type CartItem, type CartProduct, type ProductVariant } from '../api/quickCartApi';
 import { hasVariantDiscount, normalizedVariantPrice, variantDiscountPercentage, variantSellingPrice } from '../utils/variantPricing';
 import { useTheme } from '../theme';
+import ProductImage from './ProductImage';
 import type { AppDispatch, RootState } from '../store/store';
 import { addCartLine, decrementCartLine, incrementCartLine } from '../store/slices/cartSlice';
 
@@ -90,7 +91,7 @@ export default function ProductVariantBottomSheet({ visible, productId, productN
             const discounted = hasVariantDiscount(variant);
             const normalized = normalizedVariantPrice(variant);
             return <View key={variant._id} style={[styles.card, variant.stock <= 0 && styles.disabledCard]}>
-              <View style={styles.imageBox}>{productImage ? <Image source={{ uri: productImage }} style={styles.image} resizeMode="contain" /> : <Text style={{ color: theme.colors.secondaryText }}>No image</Text>}
+              <View style={styles.imageBox}><ProductImage name={productName} image={productImage} style={styles.image} accessibilityLabel={`${productName} image`} />
               {quantity > 0 ? <View style={[styles.quantity, variant.stock <= 0 && styles.disabledQuantity]}><Pressable onPress={() => updateVariant(variant, 'decrease')} disabled={mutationsPending} accessibilityLabel="Decrease quantity"><Text style={styles.qbutton}>−</Text></Pressable><Text style={styles.qvalue}>{quantity}</Text><Pressable onPress={() => updateVariant(variant, 'increase')} disabled={mutationsPending || quantity >= variant.stock} accessibilityLabel="Increase quantity"><Text style={styles.qbutton}>+</Text></Pressable></View> : <Pressable style={styles.add} disabled={variant.stock <= 0 || mutationsPending} onPress={() => updateVariant(variant, 'add')} accessibilityRole="button" accessibilityLabel={`Add ${variant.quantity} ${variant.unit} to cart`}><Text style={styles.addText}>{variant.stock <= 0 ? 'SOLD OUT' : 'ADD'}</Text></Pressable>}
               </View>
               <Text style={styles.unit}>{variant.quantity} {variant.unit}</Text>

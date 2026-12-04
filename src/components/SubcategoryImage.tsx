@@ -19,7 +19,8 @@ const SubcategoryImage = ({
   fallbackFontSize = 18,
   accessibilityLabel,
 }: Props) => {
-  const source = typeof image === 'string' ? image.trim() : '';
+  const rawSource = typeof image === 'string' ? image.trim() : '';
+  const source = (() => { try { const url = new URL(rawSource); return ['http:', 'https:'].includes(url.protocol) && url.hostname ? rawSource : ''; } catch { return ''; } })();
   const [failedSource, setFailedSource] = useState<string | null>(null);
   useEffect(() => setFailedSource(null), [source]);
   const showImage = Boolean(source) && failedSource !== source;

@@ -3,7 +3,6 @@ import { useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
 import React, { useMemo, useState } from 'react';
 import {
-  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -24,6 +23,7 @@ import {
 } from '../../api/orderApi';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import BackButton from '../../components/common/BackButton';
+import ProductImage from '../../components/ProductImage';
 import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 
 type Tab = 'Ongoing' | 'Completed';
@@ -251,17 +251,7 @@ const OrderHistoryScreen = () => {
               style={[styles.orderItem, index > 0 && styles.additionalItem]}
             >
               <View style={styles.productImageBox}>
-                {image ? (
-                  <Image
-                    source={{ uri: image }}
-                    style={styles.productImage}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <View style={styles.imageFallback}>
-                    <Text style={styles.fallbackText}>{t('common.product')}</Text>
-                  </View>
-                )}
+                <ProductImage name={item.name} image={image} style={styles.productImage} accessibilityLabel={`${item.name} thumbnail`} />
               </View>
 
               <View style={styles.productInfo}>

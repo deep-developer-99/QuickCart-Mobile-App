@@ -15,7 +15,6 @@ import {
   Alert,
   BackHandler,
   FlatList,
-  Image,
   Modal,
   Pressable,
   RefreshControl,
@@ -53,6 +52,7 @@ import type { MainTabParamList } from '../../navigation/MainTabNavigator';
 import VoiceSearchButton from '../../components/VoiceSearchButton';
 import VoiceSearchModal from '../../components/VoiceSearchModal';
 import SubcategoryImage from '../../components/SubcategoryImage';
+import ProductImage from '../../components/ProductImage';
 
 interface Category {
   _id: string;
@@ -71,17 +71,6 @@ interface Product extends CartProduct {
 }
 
 type SortOption = 'priceLow' | 'priceHigh' | 'az' | 'za' | null;
-
-const productEmoji = (name: string) => {
-  const value = name.toLowerCase();
-  if (value.includes('watch')) return '⌚';
-  if (value.includes('headphone')) return '🎧';
-  if (value.includes('phone')) return '📱';
-  if (value.includes('laptop')) return '💻';
-  if (value.includes('shoe')) return '👟';
-  if (value.includes('glass')) return '👓';
-  return '🛍️';
-};
 
 const CategoriesScreen = () => {
   const { t } = useTranslation();
@@ -664,7 +653,7 @@ const CategoriesScreen = () => {
                         accessibilityRole="button"
                         accessibilityLabel={`View ${product.name}`}
                       >
-                        {product.image ? <Image source={{ uri: product.image }} style={styles.productImage} resizeMode="contain" /> : <View style={styles.productFallback}><Text style={styles.productEmoji}>{productEmoji(product.name)}</Text></View>}
+                        <ProductImage name={product.name} image={product.image} style={styles.productImage} accessibilityLabel={`${product.name} image`} />
                       </Pressable>
                       <WishlistHeartButton
                         product={product}

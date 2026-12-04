@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   ActivityIndicator,
-  Image,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -33,6 +32,7 @@ import type { ThemeColors } from '../../theme';
 import VoiceSearchButton from '../../components/VoiceSearchButton';
 import { ProductGridSkeleton, SkeletonLine } from '../../components/skeletons/Shimmer';
 import VoiceSearchModal from '../../components/VoiceSearchModal';
+import ProductImage from '../../components/ProductImage';
 import type {RootStackParamList} from '../../navigation/RootNavigator';
 
 type Product = ProductResponse['data'][number];
@@ -63,18 +63,6 @@ const buildBackendSearch = (value: string) => {
   const words = value.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
 
   return words.join('.*');
-};
-
-const productEmoji = (name: string) => {
-  const value = name.toLowerCase();
-  if (value.includes('watch')) return '⌚';
-  if (value.includes('headphone')) return '🎧';
-  if (value.includes('phone')) return '📱';
-  if (value.includes('laptop')) return '💻';
-  if (value.includes('shoe')) return '👟';
-  if (value.includes('glass')) return '👓';
-  if (value.includes('bag')) return '👜';
-  return '🛍️';
 };
 
 const SearchScreen = () => {
@@ -391,7 +379,7 @@ const SearchScreen = () => {
                         <View key={product._id} style={styles.productCard}>
                           <View style={styles.productImageContainer}>
                             <Pressable style={styles.productImagePressable} onPress={() => navigation.navigate('ProductDetails', { product })}>
-                              {product.image ? <Image source={{ uri: product.image }} style={styles.productImage} resizeMode="cover" /> : <View style={styles.productFallback}><Text style={styles.productFallbackEmoji}>{productEmoji(product.name)}</Text></View>}
+                              <ProductImage name={product.name} image={product.image} style={styles.productImage} accessibilityLabel={`${product.name} image`} />
                             </Pressable>
                             <WishlistHeartButton product={product} buttonStyle={styles.heartButton} heartStyle={styles.heartText} addLabel={t('ui.product.addToWishlist', { name: product.name })} removeLabel={t('ui.common.removeFromWishlist', { name: product.name })} />
                           </View>
@@ -452,19 +440,7 @@ const SearchScreen = () => {
                         accessibilityRole="button"
                         accessibilityLabel={t('ui.common.viewProductDetails', { name: product.name })}
                       >
-                        {product.image ? (
-                          <Image
-                            source={{ uri: product.image }}
-                            style={styles.productImage}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <View style={styles.productFallback}>
-                            <Text style={styles.productFallbackEmoji}>
-                              {productEmoji(product.name)}
-                            </Text>
-                          </View>
-                        )}
+                        <ProductImage name={product.name} image={product.image} style={styles.productImage} accessibilityLabel={`${product.name} image`} />
                       </Pressable>
                       <WishlistHeartButton
                         product={product}

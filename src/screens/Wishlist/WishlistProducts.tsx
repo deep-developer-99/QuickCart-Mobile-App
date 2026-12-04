@@ -1,6 +1,6 @@
 import { AppText as Text } from '../../components/AppText';
 import React, { useMemo } from 'react';
-import { FlatList, Image, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { CompositeNavigationProp } from '@react-navigation/native';
@@ -11,6 +11,7 @@ import type { RootStackParamList } from '../../navigation/RootNavigator';
 import type { MainTabParamList } from '../../navigation/MainTabNavigator';
 import CartQuantityControl from '../../components/CartQuantityControl';
 import WishlistHeartButton from '../../components/WishlistHeartButton';
+import ProductImage from '../../components/ProductImage';
 import { Shimmer, SkeletonLine } from '../../components/skeletons/Shimmer';
 import { typography, useTheme } from '../../theme';
 import type { ThemeColors } from '../../theme';
@@ -85,11 +86,7 @@ const WishlistProducts = ({ products, loading = false }: { products: CartProduct
                     accessibilityRole="button"
                     accessibilityLabel={`View ${product.name}`}
                   >
-                    {product.image ? (
-                      <Image source={{ uri: product.image }} style={styles.productImage} resizeMode="contain" />
-                    ) : (
-                      <View style={styles.imageFallback}><Text style={styles.fallbackMark}>▧</Text></View>
-                    )}
+                    <ProductImage name={product.name} image={product.image} style={styles.productImage} accessibilityLabel={`${product.name} image`} />
                   </Pressable>
                   <WishlistHeartButton
                     product={product}

@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,6 +18,7 @@ import {
   useGetAddressesQuery,
 } from '../../api/addressApi';
 import AddAddressModal from '../../components/AddAddressModal';
+import ProductImage from '../../components/ProductImage';
 import BackButton from '../../components/common/BackButton';
 import {
   useCreateOrderMutation,
@@ -726,15 +726,7 @@ function Summary({
             return (
               <View key={`${item.product._id}:${item.variantId ?? ''}`} style={styles.orderItem}>
                 <View style={styles.orderItemImageBox}>
-                  {imageUri ? (
-                    <Image
-                      source={{ uri: imageUri }}
-                      style={styles.orderItemImage}
-                      accessibilityLabel={`${item.product.name} thumbnail`}
-                    />
-                  ) : (
-                    <Text style={styles.orderItemPlaceholder}>🛍️</Text>
-                  )}
+                  <ProductImage name={item.product.name} image={imageUri} style={styles.orderItemImage} accessibilityLabel={`${item.product.name} thumbnail`} />
                 </View>
                 <View style={styles.orderItemDetails}>
                   <Text numberOfLines={2} style={styles.orderItemName}>

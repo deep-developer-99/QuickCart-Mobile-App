@@ -45,6 +45,7 @@ import { hasVariantDiscount, lowestPricedVariant, variantDiscountPercentage, var
 import type { MobileBanner } from '../../api/quickCartApi';
 import HomeCategoryNavigation from '../../components/HomeCategoryNavigation';
 import SubcategoryImage from '../../components/SubcategoryImage';
+import ProductImage from '../../components/ProductImage';
 import CartAddedToast from '../../components/CartAddedToast';
 import CartQuantityControl from '../../components/CartQuantityControl';
 import VoiceSearchButton from '../../components/VoiceSearchButton';
@@ -85,17 +86,6 @@ const categoryEmoji: Record<string, string> = {
   'construction & real estate': '🏠',
   'fabrication service': '📏',
   'electrical equipment': '🔌',
-};
-
-const productEmoji = (name: string) => {
-  const value = name.toLowerCase();
-  if (value.includes('watch')) return '⌚';
-  if (value.includes('headphone')) return '🎧';
-  if (value.includes('phone')) return '📱';
-  if (value.includes('laptop')) return '💻';
-  if (value.includes('shoe')) return '👟';
-  if (value.includes('glass')) return '👓';
-  return '🛍️';
 };
 
 const NOTIFICATION_PROMPT_SEEN_KEY =
@@ -826,19 +816,7 @@ const HomeScreen = () => {
                         accessibilityRole="button"
                         accessibilityLabel={`View ${product.name}`}
                       >
-                        {product.image ? (
-                          <Image
-                            source={{ uri: product.image }}
-                            style={styles.productImage}
-                            resizeMode="contain"
-                          />
-                        ) : (
-                          <View style={styles.productFallback}>
-                            <Text style={styles.productFallbackEmoji}>
-                              {productEmoji(product.name)}
-                            </Text>
-                          </View>
-                        )}
+                        <ProductImage name={product.name} image={product.image} style={styles.productImage} accessibilityLabel={`${product.name} image`} />
                       </Pressable>
                       <WishlistHeartButton
                         product={product}

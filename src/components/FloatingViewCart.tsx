@@ -1,11 +1,12 @@
 import { AppText as Text } from './AppText';
 import React, { useEffect, useRef } from 'react';
-import { Animated, Image, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { RootState } from '../store/store';
+import ProductImage from './ProductImage';
 import { radius, spacing, typography, useTheme } from '../theme';
 type FloatingViewCartProps = {
   activeRouteName: string | undefined;
@@ -32,7 +33,7 @@ const FloatingViewCart = ({ activeRouteName, onPress }: FloatingViewCartProps) =
     <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={[styles.position, { bottom: insets.bottom + 66, opacity: progress, transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }, { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }] }]}>
       <Pressable style={styles.pill} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${t('ui.common.viewCart')}, ${quantity}`}>
         <View style={styles.thumbnails}>
-          {items.slice(0, 3).map((item, index) => <View key={`${item.product._id}:${item.variantId}`} style={[styles.thumbnail, index > 0 && styles.thumbnailOverlap, { zIndex: 3 - index }]}>{item.product.image ? <Image source={{ uri: item.product.image }} style={styles.image} resizeMode="contain" /> : <Text style={styles.fallback}>🛍</Text>}</View>)}
+          {items.slice(0, 3).map((item, index) => <View key={`${item.product._id}:${item.variantId}`} style={[styles.thumbnail, index > 0 && styles.thumbnailOverlap, { zIndex: 3 - index }]}><ProductImage name={item.product.name} image={item.product.image} style={styles.image} /></View>)}
         </View>
         <View style={styles.copy}><Text style={styles.title}>{t('ui.common.viewCart')}</Text><Text style={styles.count}>{quantity} {t('ui.common.items')}</Text></View>
         <Text style={styles.chevron}>›</Text>

@@ -23,7 +23,7 @@ export interface OrderItem {
         longitude?: number;
       };
   name: string;
-  image: string;
+  image?: string | null;
   price: number;
   discountedPrice?: number;
   quantity: number;

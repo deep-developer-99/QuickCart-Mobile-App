@@ -33,6 +33,7 @@ interface VerifyOtpResponse {
   data: {
     id: string;
     name: string;
+    brand?: string;
     email: string;
     phone?: string;
     profileImage?: string;
@@ -196,6 +197,7 @@ export const getWishlistProducts = (
 export interface CartProduct {
   _id: string;
   name: string;
+  brand?: string;
   description?: string;
   image?: string;
   images?: string[];

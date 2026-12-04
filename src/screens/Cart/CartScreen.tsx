@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   ActivityIndicator,
-  Image,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -31,6 +30,7 @@ import type { CartItem, CartProduct } from '../../api/quickCartApi';
 import { useGetProductsQuery, useGetWishlistQuery } from '../../api/quickCartApi';
 import { useGetAddressesQuery } from '../../api/addressApi';
 import ProductVariantBottomSheet from '../../components/ProductVariantBottomSheet';
+import ProductImage from '../../components/ProductImage';
 import { useWishlistActions } from '../../hooks/useWishlistActions';
 import { moveCartLineToWishlist } from './moveCartLineToWishlist';
 import type { RootState, AppDispatch } from '../../store/store';
@@ -287,13 +287,7 @@ const CartScreen = () => {
                     accessibilityRole="button"
                     accessibilityLabel={t('ui.common.viewProductDetails', { name: product.name })}
                   >
-                    {product.image ? (
-                      <Image
-                        source={{ uri: product.image }}
-                        style={styles.productImage}
-                        resizeMode="cover"
-                      />
-                    ) : null}
+                    <ProductImage name={product.name} image={product.image} style={styles.productImage} accessibilityLabel={`${product.name} image`} />
                   </Pressable>
 
                   <View style={styles.productDetails}>
@@ -331,7 +325,7 @@ const CartScreen = () => {
               <Text style={styles.sectionTitle}>You might also like</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalProducts}>
                 {recommendations.map(product => <Pressable key={product._id} style={styles.miniProduct} onPress={() => setSelectedProduct(product)}>
-                  {product.image ? <Image source={{ uri: product.image }} style={styles.miniProductImage} resizeMode="cover" /> : <View style={styles.miniProductImage} />}
+                  <ProductImage name={product.name} image={product.image} style={styles.miniProductImage} accessibilityLabel={`${product.name} image`} />
                   <Text style={styles.miniProductName} numberOfLines={2}>{product.name}</Text>
                   <Text style={styles.miniProductPrice}>₹{variantSellingPrice(lowestPricedVariant(product.variants)).toFixed(2)}</Text>
                   <Text style={styles.miniProductAdd}>ADD</Text>
@@ -343,7 +337,7 @@ const CartScreen = () => {
               <Text style={styles.sectionTitle}>Your wishlist</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalProducts}>
                 {confirmedWishlist.map(product => <Pressable key={product._id} style={styles.miniProduct} onPress={() => setSelectedProduct(product)}>
-                  {product.image ? <Image source={{ uri: product.image }} style={styles.miniProductImage} resizeMode="cover" /> : <View style={styles.miniProductImage} />}
+                  <ProductImage name={product.name} image={product.image} style={styles.miniProductImage} accessibilityLabel={`${product.name} image`} />
                   <Text style={styles.miniProductName} numberOfLines={2}>{product.name}</Text>
                   <Text style={styles.miniProductPrice}>₹{variantSellingPrice(lowestPricedVariant(product.variants)).toFixed(2)}</Text>
                   <Text style={styles.miniProductAdd}>Choose size</Text>

@@ -1,7 +1,7 @@
 import { AppText as Text } from '../../components/AppText';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RouteProp } from '@react-navigation/native';
@@ -14,6 +14,7 @@ import type { MyOrder, OrderStatus } from '../../api/orderApi';
 import { useGetOrderByIdQuery } from '../../api/orderApi';
 import type { RootStackParamList } from '../../navigation/RootNavigator';
 import BackButton from '../../components/common/BackButton';
+import ProductImage from '../../components/ProductImage';
 import { radius, spacing, typography, useTheme } from '../../theme';
 import DummyLiveOrderTracking from '../../components/DummyLiveOrderTracking';
 import type { ThemeColors } from '../../theme';
@@ -339,15 +340,7 @@ const OrderDetailsScreen = () => {
                 accessibilityLabel={`View ${item.name} product details`}
               >
                 <View style={styles.imageBox}>
-                  {image ? (
-                    <Image
-                      source={{ uri: image }}
-                      style={styles.image}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <Text style={styles.imageFallback}>QC</Text>
-                  )}
+                  <ProductImage name={item.name} image={image} style={styles.image} accessibilityLabel={`${item.name} thumbnail`} />
                 </View>
 
                 <View style={styles.itemCopy}>
