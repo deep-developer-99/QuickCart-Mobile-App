@@ -155,7 +155,7 @@ const ProductDetailsScreen = () => {
 
   if (!product || product.isActive === false) {
     return (
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.header}>
           <BackButton
             onPress={() => navigation.goBack()}
@@ -163,7 +163,7 @@ const ProductDetailsScreen = () => {
             hitSlop={4}
           />
         </View>
-        {productLoading && !product ? <ScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}><Shimmer style={{ width, height: Math.min(width * 0.8, 290) + insets.top }} /><View style={{ padding: 20 }}><SkeletonLine width="78%" height={22} style={{ marginTop: 18 }} /><SkeletonLine width="42%" style={{ marginTop: 12 }} /><Shimmer style={{ height: 54, borderRadius: 12, marginTop: 22 }} /><SkeletonLine width="100%" height={100} style={{ marginTop: 24, borderRadius: 12 }} /><SkeletonLine width="55%" height={19} style={{ marginTop: 22 }} /><Shimmer style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 68 }} /></View></ScrollView> : <View style={styles.unavailableState}>
+        {productLoading && !product ? <ScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}><Shimmer style={{ width, height: Math.min(width * 0.8, 290) }} /><View style={{ padding: 20 }}><SkeletonLine width="78%" height={22} style={{ marginTop: 18 }} /><SkeletonLine width="42%" style={{ marginTop: 12 }} /><Shimmer style={{ height: 54, borderRadius: 12, marginTop: 22 }} /><SkeletonLine width="100%" height={100} style={{ marginTop: 24, borderRadius: 12 }} /><SkeletonLine width="55%" height={19} style={{ marginTop: 22 }} /><Shimmer style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 68 }} /></View></ScrollView> : <View style={styles.unavailableState}>
           <Text style={styles.description}>
             {productError || !validProductId || product?.isActive === false
               ? t('ui.product.unavailable')
@@ -175,13 +175,13 @@ const ProductDetailsScreen = () => {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={[]}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
         style={styles.scrollView}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 16) }]}
       >
-        <View style={[styles.imageSection, { height: imageSectionHeight + insets.top }]}>
+        <View style={[styles.imageSection, { height: imageSectionHeight }]}>
           {images.length > 0 ? (
             <ScrollView
               horizontal
@@ -196,13 +196,13 @@ const ProductDetailsScreen = () => {
                 }
               }}
             >
-              {images.map((uri, index) => <ProductImage key={`${uri}-${index}`} name={product.name} image={uri} style={[styles.productImage, { width, height: imageSectionHeight + insets.top }]} accessibilityLabel={`${product.name} image ${index + 1}`} />)}
+              {images.map((uri, index) => <ProductImage key={`${uri}-${index}`} name={product.name} image={uri} resizeMode="contain" style={[styles.productImage, { width, height: imageSectionHeight }]} accessibilityLabel={`${product.name} image ${index + 1}`} />)}
             </ScrollView>
           ) : (
-            <ProductImage name={product.name} style={[styles.productImage, { width, height: imageSectionHeight + insets.top }]} accessibilityLabel={`${product.name} image`} />
+            <ProductImage name={product.name} resizeMode="contain" style={[styles.productImage, { width, height: imageSectionHeight }]} accessibilityLabel={`${product.name} image`} />
           )}
 
-          <View style={[styles.topControls, { top: insets.top + 10 }]}>
+          <View style={[styles.topControls, { top: 10 }]}>
             <BackButton style={styles.backButton} onPress={() => navigation.goBack()} hitSlop={4} />
             <Pressable
               style={styles.heartCircle}

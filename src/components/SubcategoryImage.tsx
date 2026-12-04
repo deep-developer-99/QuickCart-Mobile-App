@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Image, StyleSheet, Text, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Image, StyleSheet, Text, View, type ImageStyle, type ImageResizeMode, type StyleProp } from 'react-native';
 import { subcategoryInitials } from '../utils/subcategoryInitials';
 
 type Props = {
@@ -9,6 +9,7 @@ type Props = {
   imageStyle?: StyleProp<ImageStyle>;
   fallbackFontSize?: number;
   accessibilityLabel?: string;
+  resizeMode?: ImageResizeMode;
 };
 
 const SubcategoryImage = ({
@@ -18,6 +19,7 @@ const SubcategoryImage = ({
   imageStyle,
   fallbackFontSize = 18,
   accessibilityLabel,
+  resizeMode = 'cover',
 }: Props) => {
   const rawSource = typeof image === 'string' ? image.trim() : '';
   const source = (() => { try { const url = new URL(rawSource); return ['http:', 'https:'].includes(url.protocol) && url.hostname ? rawSource : ''; } catch { return ''; } })();
@@ -32,7 +34,7 @@ const SubcategoryImage = ({
           key={source}
           source={{ uri: source }}
           style={imageStyle ?? StyleSheet.absoluteFill}
-          resizeMode="cover"
+          resizeMode={resizeMode}
           onError={() => setFailedSource(source)}
           accessible={false}
         />

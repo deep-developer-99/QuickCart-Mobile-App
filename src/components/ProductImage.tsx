@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ImageStyle, StyleProp } from 'react-native';
+import type { ImageResizeMode, ImageStyle, StyleProp } from 'react-native';
 import SubcategoryImage from './SubcategoryImage';
 
 type Props = {
@@ -9,6 +9,7 @@ type Props = {
   imageStyle?: StyleProp<ImageStyle>;
   fallbackFontSize?: number;
   accessibilityLabel?: string;
+  resizeMode?: ImageResizeMode;
 };
 
 export default function ProductImage(props: Props) {
