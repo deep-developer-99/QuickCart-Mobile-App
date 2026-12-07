@@ -25,6 +25,8 @@ export interface CashfreeSessionResponse {
     amount: number;
     currency: 'INR';
     environment: 'SANDBOX' | 'PRODUCTION';
+    code?: 'PAYMENT_SESSION_REUSED' | 'PAYMENT_RETRY_ALLOWED';
+    reused?: boolean;
   };
 }
 
@@ -35,12 +37,36 @@ export interface VerifyCashfreePaymentResponse {
   success: boolean;
   message?: string;
   data: {
-    status: 'paid' | 'pending' | 'failed' | 'paid_needs_review';
+    status:
+      | 'paid'
+      | 'pending'
+      | 'failed'
+      | 'unpaid'
+      | 'paid_needs_review'
+      | 'unavailable';
     paymentId: string;
     orderId?: string;
     transactionId?: string;
+    providerStatus?: string;
+    code?: string;
+    canResume?: boolean;
+    cancelled?: boolean;
+    items?: Array<{ productId: string; variantId: string; quantity: number }>;
     order?: unknown;
   };
+}
+
+export interface CancelCashfreePaymentRequest {
+  paymentId: string;
+}
+
+export interface RecoverCashfreePaymentsRequest {
+  items: Array<{ productId: string; variantId: string; quantity: number }>;
+}
+
+export interface RecoverCashfreePaymentsResponse {
+  success: boolean;
+  data: VerifyCashfreePaymentResponse['data'][];
 }
 
 export const cashfreePaymentApi = quickCartApi.injectEndpoints({
@@ -61,6 +87,26 @@ export const cashfreePaymentApi = quickCartApi.injectEndpoints({
     >({
       query: body => ({ url: '/orders/cashfree/verify', method: 'POST', body }),
     }),
+    recoverCashfreePayments: builder.mutation<
+      RecoverCashfreePaymentsResponse,
+      RecoverCashfreePaymentsRequest
+    >({
+      query: body => ({
+        url: '/orders/cashfree/reconcile',
+        method: 'POST',
+        body,
+      }),
+    }),
+    cancelCashfreePayment: builder.mutation<
+      VerifyCashfreePaymentResponse,
+      CancelCashfreePaymentRequest
+    >({
+      query: body => ({
+        url: '/orders/cashfree/cancel',
+        method: 'POST',
+        body,
+      }),
+    }),
   }),
   overrideExisting: false,
 });
@@ -68,4 +114,6 @@ export const cashfreePaymentApi = quickCartApi.injectEndpoints({
 export const {
   useCreateCashfreeSessionMutation,
   useVerifyCashfreePaymentMutation,
+  useCancelCashfreePaymentMutation,
+  useRecoverCashfreePaymentsMutation,
 } = cashfreePaymentApi;

@@ -18,3 +18,14 @@ export const removePaymentReferenceById = (references: PaymentReference[], payme
 
 export const samePaymentPurchase = (a: PaymentLine[], b: PaymentLine[]) =>
   a.length === b.length && a.every(line => b.some(candidate => candidate.productId === line.productId && candidate.variantId === line.variantId && candidate.quantity === line.quantity));
+
+export const retainPaymentReferencesAfterRecovery = (
+  references: PaymentReference[],
+  recoveredPurchase: PaymentLine[],
+  recoveredPaymentIds: Set<string>,
+) =>
+  references.filter(
+    reference =>
+      !samePaymentPurchase(reference.items, recoveredPurchase) ||
+      recoveredPaymentIds.has(reference.paymentId),
+  );

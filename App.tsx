@@ -16,6 +16,7 @@ import {
 import InAppNotification from './src/components/InAppNotification';
 import { beginCartHydration, hydrateCart } from './src/store/slices/cartSlice';
 import { readLocalCart } from './src/services/cartStorage';
+import { quickCartApi } from './src/api/quickCartApi';
 
 const CartHydrator = () => {
   const dispatch = useDispatch<AppDispatch>();
@@ -133,6 +134,7 @@ const ThemedApp = () => {
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
       if (state !== 'active') flushCartPersistence();
+      else store.dispatch(quickCartApi.util.invalidateTags(['Products', 'Categories']));
     });
     return () => subscription.remove();
   }, []);

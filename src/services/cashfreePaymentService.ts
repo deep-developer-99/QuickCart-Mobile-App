@@ -1,6 +1,5 @@
 import {
   CFCallback,
-  CFErrorResponse,
   CFPaymentGatewayService,
 } from 'react-native-cashfree-pg-sdk';
 import { CFEnvironment, CFSession } from 'cashfree-pg-api-contract';
@@ -15,29 +14,38 @@ export interface CashfreeTransactionSession {
   environment: 'SANDBOX' | 'PRODUCTION';
 }
 
+export type CashfreeCheckoutCallbackResult =
+  | { type: 'verify'; orderId: string }
+  | { type: 'error'; orderId: string; errorCode: string; errorType: string };
+
 /** Opens Cashfree hosted checkout. The backend must verify payment status afterward. */
 export const startCashfreeTransaction = (
   session: CashfreeTransactionSession,
-): Promise<void> =>
+): Promise<CashfreeCheckoutCallbackResult> =>
   new Promise((resolve, reject) => {
     if (stagingExternalIntegrationsDisabled) {
       reject(new Error('Payments are disabled in staging.'));
       return;
     }
+    let callbackHandled = false;
     const cleanup = () => CFPaymentGatewayService.removeCallback();
+    const finish = (result: CashfreeCheckoutCallbackResult) => {
+      if (callbackHandled) return;
+      callbackHandled = true;
+      cleanup();
+      resolve(result);
+    };
     const callback: CFCallback = {
-      onVerify: (_orderID: string) => {
-        cleanup();
-        resolve();
+      onVerify: (orderID: string) => {
+        finish({ type: 'verify', orderId: orderID });
       },
-      onError: (error: CFErrorResponse, _orderID: string) => {
-        cleanup();
-        reject(
-          new Error(
-            error.getMessage() ||
-              'Cashfree checkout was closed or returned an error.',
-          ),
-        );
+      onError: (error, orderID) => {
+        finish({
+          type: 'error',
+          orderId: orderID,
+          errorCode: error.getCode(),
+          errorType: error.getType(),
+        });
       },
     };
 

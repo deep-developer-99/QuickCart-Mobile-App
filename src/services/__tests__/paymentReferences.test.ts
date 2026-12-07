@@ -1,5 +1,6 @@
 import {
   normalizePaymentReferences,
+  retainPaymentReferencesAfterRecovery,
   removePaymentReferenceById,
   samePaymentPurchase,
   upsertPaymentReference,
@@ -43,5 +44,24 @@ describe('payment reference persistence', () => {
       { paymentId: 'payment-b', items: [{ ...item, productId: 'p2' }] },
     ]);
     expect(upsertPaymentReference(initial, { paymentId: 'payment-c', items: [{ ...item, productId: 'p3' }] })).toHaveLength(3);
+  });
+
+  it('drops stale same-purchase references only after server recovery confirms they are absent', () => {
+    const references = [
+      { paymentId: 'active', items: [item] },
+      { paymentId: 'stale', items: [item] },
+      { paymentId: 'other-purchase', items: [{ ...item, productId: 'p2' }] },
+    ];
+
+    expect(
+      retainPaymentReferencesAfterRecovery(
+        references,
+        [item],
+        new Set(['active']),
+      ),
+    ).toEqual([
+      { paymentId: 'active', items: [item] },
+      { paymentId: 'other-purchase', items: [{ ...item, productId: 'p2' }] },
+    ]);
   });
 });

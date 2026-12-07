@@ -9,10 +9,12 @@ import {
 } from '@react-native-google-signin/google-signin';
 import { stagingExternalIntegrationsDisabled } from '../config/mobileRuntime';
 
-GoogleSignin.configure({
-  webClientId:
-    '911620422080-dt0af3rvjtut1919sv8om5cv4vf4bh4c.apps.googleusercontent.com',
-});
+if (!stagingExternalIntegrationsDisabled) {
+  GoogleSignin.configure({
+    webClientId:
+      '911620422080-dt0af3rvjtut1919sv8om5cv4vf4bh4c.apps.googleusercontent.com',
+  });
+}
 
 export type GoogleSignInStage =
   | 'google_play_services'
