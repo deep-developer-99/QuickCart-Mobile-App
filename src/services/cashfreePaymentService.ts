@@ -18,6 +18,14 @@ export type CashfreeCheckoutCallbackResult =
   | { type: 'verify'; orderId: string }
   | { type: 'error'; orderId: string; errorCode: string; errorType: string };
 
+export const isCashfreeCancellationForOrder = (
+  result: CashfreeCheckoutCallbackResult | undefined,
+  orderId: string,
+) => result?.type === 'error' && result.orderId === orderId;
+
+let activeCheckoutGeneration = 0;
+let rejectActiveCheckout: ((error: Error) => void) | undefined;
+
 /** Opens Cashfree hosted checkout. The backend must verify payment status afterward. */
 export const startCashfreeTransaction = (
   session: CashfreeTransactionSession,
@@ -27,14 +35,28 @@ export const startCashfreeTransaction = (
       reject(new Error('Payments are disabled in staging.'));
       return;
     }
+    rejectActiveCheckout?.(new Error('Cashfree checkout was superseded.'));
+    const generation = ++activeCheckoutGeneration;
     let callbackHandled = false;
-    const cleanup = () => CFPaymentGatewayService.removeCallback();
+    const cleanup = () => {
+      if (activeCheckoutGeneration !== generation) return;
+      activeCheckoutGeneration += 1;
+      rejectActiveCheckout = undefined;
+      CFPaymentGatewayService.removeCallback();
+    };
     const finish = (result: CashfreeCheckoutCallbackResult) => {
-      if (callbackHandled) return;
+      if (callbackHandled || activeCheckoutGeneration !== generation) return;
       callbackHandled = true;
       cleanup();
       resolve(result);
     };
+    const rejectThisCheckout = (error: Error) => {
+      if (callbackHandled || activeCheckoutGeneration !== generation) return;
+      callbackHandled = true;
+      cleanup();
+      reject(error);
+    };
+    rejectActiveCheckout = rejectThisCheckout;
     const callback: CFCallback = {
       onVerify: (orderID: string) => {
         finish({ type: 'verify', orderId: orderID });
@@ -50,6 +72,7 @@ export const startCashfreeTransaction = (
     };
 
     try {
+      CFPaymentGatewayService.removeCallback();
       CFPaymentGatewayService.setCallback(callback);
       const cfEnvironment =
         session.environment === 'PRODUCTION'
@@ -62,8 +85,7 @@ export const startCashfreeTransaction = (
       );
       CFPaymentGatewayService.doWebPayment(cfSession);
     } catch (error) {
-      cleanup();
-      reject(
+      rejectThisCheckout(
         error instanceof Error
           ? error
           : new Error('Unable to open Cashfree checkout.'),

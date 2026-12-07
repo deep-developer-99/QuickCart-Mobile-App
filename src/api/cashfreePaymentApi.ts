@@ -25,6 +25,8 @@ export interface CashfreeSessionResponse {
     amount: number;
     currency: 'INR';
     environment: 'SANDBOX' | 'PRODUCTION';
+    canRetry?: boolean;
+    retryMode?: Exclude<CashfreeRetryMode, 'blocked'>;
     code?: 'PAYMENT_SESSION_REUSED' | 'PAYMENT_RETRY_ALLOWED';
     reused?: boolean;
   };
@@ -33,6 +35,12 @@ export interface CashfreeSessionResponse {
 export interface VerifyCashfreePaymentRequest {
   paymentId: string;
 }
+
+export type CashfreeRetryMode =
+  | 'reuse_session'
+  | 'create_new_session'
+  | 'blocked';
+
 export interface VerifyCashfreePaymentResponse {
   success: boolean;
   message?: string;
@@ -48,7 +56,11 @@ export interface VerifyCashfreePaymentResponse {
     orderId?: string;
     transactionId?: string;
     providerStatus?: string;
+    orderStatus?: string;
+    paymentSessionId?: string;
     code?: string;
+    canRetry?: boolean;
+    retryMode?: CashfreeRetryMode;
     canResume?: boolean;
     cancelled?: boolean;
     items?: Array<{ productId: string; variantId: string; quantity: number }>;

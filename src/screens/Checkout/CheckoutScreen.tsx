@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDispatch, useSelector } from 'react-redux';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useFocusEffect } from '@react-navigation/native';
 
 import {
   type Address,
@@ -26,13 +27,17 @@ import {
   type CheckoutSummaryResponse,
 } from '../../api/orderApi';
 import {
+  type CashfreeRetryMode,
+  type VerifyCashfreePaymentResponse,
   useRecoverCashfreePaymentsMutation,
   useCreateCashfreeSessionMutation,
   useVerifyCashfreePaymentMutation,
   useCancelCashfreePaymentMutation,
-  type VerifyCashfreePaymentResponse,
 } from '../../api/cashfreePaymentApi';
-import { startCashfreeTransaction } from '../../services/cashfreePaymentService';
+import {
+  isCashfreeCancellationForOrder,
+  startCashfreeTransaction,
+} from '../../services/cashfreePaymentService';
 import { normalizePaymentReferences, removePaymentReferenceById, retainPaymentReferencesAfterRecovery, samePaymentPurchase, upsertPaymentReference, type PaymentReference } from '../../services/paymentReferences';
 import type { RootState, AppDispatch } from '../../store/store';
 import { removePurchasedCartLines } from '../../store/slices/cartSlice';
@@ -62,7 +67,43 @@ async function removePaymentReference(userId: string, paymentId: string) {
 }
 const samePurchase = samePaymentPurchase;
 
+const retryModeFor = (
+  status: VerifyCashfreePaymentResponse['data'],
+): CashfreeRetryMode => {
+  if (status.retryMode) return status.retryMode;
+  if (
+    status.status === 'pending' ||
+    status.status === 'paid' ||
+    status.status === 'paid_needs_review' ||
+    status.status === 'unavailable'
+  ) {
+    return 'blocked';
+  }
+  if (status.status === 'unpaid' && !status.canResume) return 'blocked';
+  if (
+    status.canResume &&
+    status.orderStatus === 'ACTIVE' &&
+    status.paymentSessionId
+  ) {
+    return 'reuse_session';
+  }
+  return status.status === 'failed' || status.status === 'unpaid'
+    ? 'create_new_session'
+    : 'blocked';
+};
+
 type Step = 'payment' | 'success';
+type CashfreePaymentFlowState =
+  | 'idle'
+  | 'creating_session'
+  | 'gateway_open'
+  | 'reconciling'
+  | 'cancelled'
+  | 'failed'
+  | 'pending'
+  | 'unavailable'
+  | 'review'
+  | 'success';
 type PaymentMethod =
   | 'COD'
   | 'UPI_GPAY'
@@ -90,7 +131,8 @@ export default function CheckoutScreen({ navigation, route }: Props) {
     useVerifyCashfreePaymentMutation();
   const [cancelCashfreePayment, { isLoading: cancellingCashfreePayment }] =
     useCancelCashfreePaymentMutation();
-  const [recoverCashfreePayments] = useRecoverCashfreePaymentsMutation();
+  const [recoverCashfreePayments, { isLoading: recoveringCashfreePayments }] =
+    useRecoverCashfreePaymentsMutation();
 
   const cartLines = React.useMemo(
     () => items.flatMap(item => item.product?._id && item.variantId ? [{ productId: item.product._id, variantId: item.variantId, quantity: item.quantity }] : []),
@@ -99,12 +141,32 @@ export default function CheckoutScreen({ navigation, route }: Props) {
   const cartLinesKey = JSON.stringify(cartLines);
   const summaryIdentity = `${userId}:${cartLinesKey}`;
   const submissionInProgress = useRef(false);
+  const pendingPollInProgress = useRef(false);
   const [pendingPayments, setPendingPayments] = useState<SavedPaymentReference[]>([]);
   const pendingPaymentsRef = useRef<SavedPaymentReference[]>([]);
-  const updatePendingPayments = (update: (previous: SavedPaymentReference[]) => SavedPaymentReference[]) => {
-    pendingPaymentsRef.current = update(pendingPaymentsRef.current);
-    setPendingPayments(pendingPaymentsRef.current);
-  };
+  const updatePendingPayments = useCallback(
+    (update: (previous: SavedPaymentReference[]) => SavedPaymentReference[]) => {
+      pendingPaymentsRef.current = update(pendingPaymentsRef.current);
+      setPendingPayments(pendingPaymentsRef.current);
+    },
+    [],
+  );
+  const clearSavedPaymentReference = useCallback(
+    async (paymentId: string) => {
+      updatePendingPayments(previous =>
+        removePaymentReferenceById(previous, paymentId),
+      );
+      try {
+        await removePaymentReference(userId, paymentId);
+      } catch (error) {
+        console.warn(
+          'Unable to remove a resolved Cashfree payment reference:',
+          error,
+        );
+      }
+    },
+    [updatePendingPayments, userId],
+  );
   const [paymentReferenceLoaded, setPaymentReferenceLoaded] = useState(false);
   const reconciliationStarted = useRef(false);
   React.useEffect(() => {
@@ -155,17 +217,41 @@ export default function CheckoutScreen({ navigation, route }: Props) {
     verifyingCart ||
     creatingCashfreeSession ||
     verifyingCashfreePayment ||
-    cancellingCashfreePayment;
+    cancellingCashfreePayment ||
+    recoveringCashfreePayments;
 
   const [step, setStep] = useState<Step>('payment');
   const addressId = route.params.addressId;
   const [payment, setPayment] = useState<PaymentMethod | null>(null);
   const isOnlinePayment = payment !== null && payment !== 'COD';
-  const [canResumeCurrentPayment, setCanResumeCurrentPayment] = useState(false);
-  const [retryPaymentAvailable, setRetryPaymentAvailable] = useState(false);
-  const [paymentStatusNotice, setPaymentStatusNotice] = useState<
-    'cancelled' | 'pending' | 'unavailable' | null
-  >(null);
+  const [cashfreeFlowState, setCashfreeFlowState] =
+    useState<CashfreePaymentFlowState>('idle');
+  const [cashfreeRetryMode, setCashfreeRetryMode] =
+    useState<CashfreeRetryMode>('blocked');
+
+  React.useEffect(() => {
+    setCashfreeRetryMode('blocked');
+    setCashfreeFlowState('idle');
+  }, [cartLinesKey, userId]);
+  React.useEffect(() => {
+    if (cashfreeFlowState !== 'cancelled') return;
+    const timeout = setTimeout(() => {
+      setCashfreeFlowState(current =>
+        current === 'cancelled' ? 'idle' : current,
+      );
+    }, 3000);
+    return () => clearTimeout(timeout);
+  }, [cashfreeFlowState]);
+  const paymentActionBusy =
+    placingOrder ||
+    cashfreeFlowState === 'creating_session' ||
+    cashfreeFlowState === 'gateway_open' ||
+    cashfreeFlowState === 'reconciling';
+
+  const reconcileCancellation = useCallback(
+    (paymentId: string) => cancelCashfreePayment({ paymentId }).unwrap(),
+    [cancelCashfreePayment],
+  );
 
 
   const total = verifiedSummary?.data.totalAmount ?? 0;
@@ -178,7 +264,7 @@ export default function CheckoutScreen({ navigation, route }: Props) {
   const hasUnacceptedPriceChanges = changedPrices.length > 0 && !priceChangesAccepted;
   const currentPaymentReferenceExists = pendingPayments.some(reference => samePurchase(reference.items, cartLines));
   const paymentBlockedByUnresolvedAttempt = currentPaymentReferenceExists &&
-    payment !== 'COD' && !canResumeCurrentPayment;
+    payment !== 'COD' && cashfreeRetryMode === 'blocked';
 
   const selectedAddress = addresses.find(address => address._id === addressId);
 
@@ -216,6 +302,7 @@ export default function CheckoutScreen({ navigation, route }: Props) {
     submissionInProgress.current = true;
     try {
       if (isOnlinePayment) {
+        setCashfreeFlowState('creating_session');
         const session = await createCashfreeSession({
           addressId,
           checkoutMode: 'cart',
@@ -226,12 +313,12 @@ export default function CheckoutScreen({ navigation, route }: Props) {
         const reference = { paymentId: session.data.paymentId, items: cartLines };
         updatePendingPayments(previous => upsertPaymentReference(previous, reference));
         await savePaymentReference(userId, reference);
-        setRetryPaymentAvailable(false);
-        setPaymentStatusNotice(null);
+        setCashfreeRetryMode('blocked');
 
         let callbackResult:
           | Awaited<ReturnType<typeof startCashfreeTransaction>>
           | undefined;
+        setCashfreeFlowState('gateway_open');
         try {
           callbackResult = await startCashfreeTransaction(session.data);
         } catch (sdkError) {
@@ -239,31 +326,31 @@ export default function CheckoutScreen({ navigation, route }: Props) {
             'Cashfree checkout could not be opened:',
             sdkError,
           );
+        } finally {
+          setCashfreeFlowState('reconciling');
         }
 
-        const verification =
-          callbackResult?.type === 'error' &&
-          callbackResult.orderId === session.data.orderId
-            ? await cancelCashfreePayment({
-                paymentId: session.data.paymentId,
-              }).unwrap()
+        const verification = isCashfreeCancellationForOrder(
+          callbackResult,
+          session.data.orderId,
+        )
+            ? await reconcileCancellation(session.data.paymentId)
             : await verifyCashfreePayment({
                 paymentId: session.data.paymentId,
               }).unwrap();
 
         if (verification.data.status === 'paid') {
-          setCanResumeCurrentPayment(false);
-          setPaymentStatusNotice(null);
-          updatePendingPayments(previous => removePaymentReferenceById(previous, session.data.paymentId));
-          await removePaymentReference(userId, session.data.paymentId);
+          setCashfreeRetryMode('blocked');
+          setCashfreeFlowState('success');
+          await clearSavedPaymentReference(session.data.paymentId);
           dispatch(removePurchasedCartLines({ userId, items: cartLines, originalCartItems: cartLines }));
           setStep('success');
           return;
         }
 
         if (verification.data.status === 'paid_needs_review') {
-          setCanResumeCurrentPayment(false);
-          setPaymentStatusNotice(null);
+          setCashfreeRetryMode('blocked');
+          setCashfreeFlowState('review');
           Alert.alert(
             t('ui.checkout.paymentReceived'),
             t('ui.checkout.paymentReview'),
@@ -272,31 +359,36 @@ export default function CheckoutScreen({ navigation, route }: Props) {
         }
 
         if (verification.data.status === 'pending') {
-          setCanResumeCurrentPayment(Boolean(verification.data.canResume));
-          setPaymentStatusNotice('pending');
+          setCashfreeRetryMode(retryModeFor(verification.data));
+          setCashfreeFlowState('pending');
           return;
         }
 
         if (verification.data.status === 'unpaid') {
-          setCanResumeCurrentPayment(Boolean(verification.data.canResume));
-          setPaymentStatusNotice(null);
+          setCashfreeRetryMode(retryModeFor(verification.data));
+          setCashfreeFlowState(
+            verification.data.cancelled ||
+              verification.data.providerStatus === 'NO_PAYMENT_ATTEMPTS'
+              ? 'cancelled'
+              : 'idle',
+          );
+          await clearSavedPaymentReference(session.data.paymentId);
           return;
         }
 
-        const wasCancelled = [
+        const wasCancelled = verification.data.cancelled === true || [
           'USER_DROPPED',
           'CANCELLED',
           'NO_PAYMENT_ATTEMPTS',
         ].includes(verification.data.providerStatus || '');
-        if (wasCancelled) setPaymentStatusNotice('cancelled');
+        if (wasCancelled) setCashfreeFlowState('cancelled');
         else Alert.alert(
           t('ui.checkout.paymentNotCompleted'),
           t('ui.checkout.paymentFailed', { defaultValue: 'Payment failed. Please try again.' }),
         );
-        setCanResumeCurrentPayment(false);
-        setRetryPaymentAvailable(true);
-        updatePendingPayments(previous => removePaymentReferenceById(previous, session.data.paymentId));
-        await removePaymentReference(userId, session.data.paymentId);
+        if (!wasCancelled) setCashfreeFlowState('failed');
+        setCashfreeRetryMode(retryModeFor(verification.data));
+        await clearSavedPaymentReference(session.data.paymentId);
         return;
       }
 
@@ -315,14 +407,20 @@ export default function CheckoutScreen({ navigation, route }: Props) {
       await createOrder({ addressId, paymentMethod: 'COD', items: cartLines, expectedTotal: verifiedSummary.data.totalAmount }).unwrap();
       dispatch(removePurchasedCartLines({ userId, items: cartLines, originalCartItems: cartLines }));
 
+      setCashfreeFlowState('success');
       setStep('success');
     } catch (error: any) {
-      if (
+      const paymentStatusUnavailable =
         isOnlinePayment &&
         (error?.data?.code === 'PAYMENT_STATUS_UNAVAILABLE' ||
-          error?.status === 'FETCH_ERROR')
-      ) {
-        setPaymentStatusNotice('unavailable');
+          error?.status === 'FETCH_ERROR');
+      if (paymentStatusUnavailable) {
+        setCashfreeFlowState('unavailable');
+      }
+      if (isOnlinePayment && error?.data?.code === 'PAYMENT_PROCESSING') {
+        setCashfreeFlowState('pending');
+      } else if (isOnlinePayment && !paymentStatusUnavailable) {
+        setCashfreeFlowState('failed');
       }
       if (isOnlinePayment && typeof error?.data?.paymentId === 'string') {
         const reference = { paymentId: error.data.paymentId, items: cartLines };
@@ -359,79 +457,14 @@ export default function CheckoutScreen({ navigation, route }: Props) {
     }
   };
 
-  const checkPendingPayment = async () => {
-    if (pendingPayments.length === 0 || submissionInProgress.current) return;
-    submissionInProgress.current = true;
-    try {
-      let foundPending = false;
-      let foundFailure = false;
-      let foundCancellation = false;
-      let foundUnavailable = false;
-      let foundNeedsReview = false;
-      for (const reference of pendingPayments) {
-        const verification = await verifyCashfreePayment({ paymentId: reference.paymentId }).unwrap();
-        if (verification.data.status === 'paid') {
-          setCanResumeCurrentPayment(false);
-          await removePaymentReference(userId, reference.paymentId);
-          updatePendingPayments(previous => removePaymentReferenceById(previous, reference.paymentId));
-          dispatch(removePurchasedCartLines({ userId, items: reference.items, originalCartItems: reference.items }));
-          if (samePurchase(reference.items, cartLines)) setStep('success');
-        } else if (verification.data.status === 'failed') {
-          if (samePurchase(reference.items, cartLines)) setCanResumeCurrentPayment(false);
-          await removePaymentReference(userId, reference.paymentId);
-          updatePendingPayments(previous => removePaymentReferenceById(previous, reference.paymentId));
-          foundFailure = true;
-          foundCancellation ||= [
-            'USER_DROPPED',
-            'CANCELLED',
-            'NO_PAYMENT_ATTEMPTS',
-          ].includes(verification.data.providerStatus || '');
-        } else if (verification.data.status === 'pending') {
-          foundPending = true;
-          if (samePurchase(reference.items, cartLines)) {
-            setCanResumeCurrentPayment(Boolean(verification.data.canResume));
-          }
-        } else if (verification.data.status === 'unpaid') {
-          if (samePurchase(reference.items, cartLines)) {
-            setCanResumeCurrentPayment(Boolean(verification.data.canResume));
-          }
-        } else if (verification.data.status === 'unavailable') {
-          foundUnavailable = true;
-        } else if (verification.data.status === 'paid_needs_review') {
-          foundNeedsReview = true;
-        }
-      }
-      if (foundUnavailable) setPaymentStatusNotice('unavailable');
-      else if (foundPending) setPaymentStatusNotice('pending');
-      else if (foundNeedsReview) {
-        Alert.alert(
-          t('ui.checkout.paymentReceived'),
-          t('ui.checkout.paymentReview'),
-        );
-      } else if (foundFailure) {
-        setRetryPaymentAvailable(true);
-        if (foundCancellation) setPaymentStatusNotice('cancelled');
-        else Alert.alert(
-          t('ui.checkout.paymentNotCompleted'),
-          t('ui.checkout.paymentFailed', { defaultValue: 'Payment failed. Please try again.' }),
-        );
-      } else {
-        setPaymentStatusNotice(null);
-      }
-    } catch {
-      setPaymentStatusNotice('unavailable');
-    } finally { submissionInProgress.current = false; }
-  };
-
   const reconcileSavedPayment = useCallback(async () => {
-    if (!paymentReferenceLoaded || submissionInProgress.current || reconciliationStarted.current) return;
+    if (!paymentReferenceLoaded || submissionInProgress.current || pendingPollInProgress.current || reconciliationStarted.current) return;
     if (pendingPayments.length === 0 && cartLines.length === 0) return;
     reconciliationStarted.current = true;
     submissionInProgress.current = true;
     try {
       let confirmedCurrentPurchase = false;
       let referencesToCheck = [...pendingPayments];
-      const recoveredStatuses = new Map<string, VerifyCashfreePaymentResponse['data']>();
       const recoveredPaymentIds = new Set<string>();
       let serverRecoverySucceeded = false;
       if (cartLines.length > 0) {
@@ -456,10 +489,6 @@ export default function CheckoutScreen({ navigation, route }: Props) {
               await savePaymentReference(userId, reference);
               updatePendingPayments(previous => upsertPaymentReference(previous, reference));
             }
-            recoveredStatuses.set(paymentStatus.paymentId, paymentStatus);
-            if (samePurchase(reference.items, cartLines)) {
-              setCanResumeCurrentPayment(Boolean(paymentStatus.canResume));
-            }
           }
         } catch (error) {
           console.warn('Unable to recover server-side Cashfree attempts:', error);
@@ -472,10 +501,7 @@ export default function CheckoutScreen({ navigation, route }: Props) {
             !recoveredPaymentIds.has(reference.paymentId),
         );
         for (const reference of obsoleteReferences) {
-          await removePaymentReference(userId, reference.paymentId);
-          updatePendingPayments(previous =>
-            removePaymentReferenceById(previous, reference.paymentId),
-          );
+          await clearSavedPaymentReference(reference.paymentId);
         }
         referencesToCheck = retainPaymentReferencesAfterRecovery(
           referencesToCheck,
@@ -483,60 +509,191 @@ export default function CheckoutScreen({ navigation, route }: Props) {
           recoveredPaymentIds,
         );
       }
+      const currentRetryModes: CashfreeRetryMode[] = [];
       for (const reference of referencesToCheck) {
-        const verification = recoveredStatuses.get(reference.paymentId)
-          ? { data: recoveredStatuses.get(reference.paymentId)! }
-          : await verifyCashfreePayment({ paymentId: reference.paymentId }).unwrap();
+        const verification = await verifyCashfreePayment({
+          paymentId: reference.paymentId,
+        }).unwrap();
         if (verification.data.status === 'paid' || verification.data.status === 'failed') {
-          await removePaymentReference(userId, reference.paymentId);
-          updatePendingPayments(previous => removePaymentReferenceById(previous, reference.paymentId));
+          await clearSavedPaymentReference(reference.paymentId);
           if (samePurchase(reference.items, cartLines)) {
-            setPaymentStatusNotice(null);
+            currentRetryModes.push(retryModeFor(verification.data));
+            setCashfreeFlowState(
+              verification.data.status === 'paid'
+                ? 'success'
+                : verification.data.cancelled
+                  ? 'cancelled'
+                  : 'failed',
+            );
           }
           if (verification.data.status === 'paid') {
             dispatch(removePurchasedCartLines({ userId, items: reference.items, originalCartItems: reference.items }));
             if (samePurchase(reference.items, cartLines)) confirmedCurrentPurchase = true;
           }
-          if (verification.data.status === 'failed' && samePurchase(reference.items, cartLines)) {
-            setCanResumeCurrentPayment(false);
-            setRetryPaymentAvailable(true);
-          }
         } else if (verification.data.status === 'unpaid') {
           if (samePurchase(reference.items, cartLines)) {
-            setCanResumeCurrentPayment(Boolean(verification.data.canResume));
-            setPaymentStatusNotice(null);
+            currentRetryModes.push(retryModeFor(verification.data));
+            setCashfreeFlowState(
+              verification.data.cancelled ||
+                verification.data.providerStatus === 'NO_PAYMENT_ATTEMPTS'
+                ? 'cancelled'
+                : 'idle',
+            );
           }
+          await clearSavedPaymentReference(reference.paymentId);
         } else if (verification.data.status === 'paid_needs_review') {
-          if (samePurchase(reference.items, cartLines)) setCanResumeCurrentPayment(false);
+          if (samePurchase(reference.items, cartLines)) {
+            currentRetryModes.push('blocked');
+            setCashfreeFlowState('review');
+          }
         } else if (verification.data.status === 'unavailable') {
           if (samePurchase(reference.items, cartLines)) {
-            setPaymentStatusNotice('unavailable');
+            currentRetryModes.push('blocked');
+            setCashfreeFlowState('unavailable');
           }
         } else if (samePurchase(reference.items, cartLines)) {
-          setCanResumeCurrentPayment(Boolean(verification.data.canResume));
-          setPaymentStatusNotice('pending');
+          currentRetryModes.push('blocked');
+          setCashfreeFlowState('pending');
         }
       }
-      if (confirmedCurrentPurchase) setStep('success');
+      if (currentRetryModes.length > 0) {
+        setCashfreeRetryMode(
+          currentRetryModes.includes('blocked')
+            ? 'blocked'
+            : currentRetryModes.length === 1 &&
+                currentRetryModes[0] === 'reuse_session'
+              ? 'reuse_session'
+              : 'create_new_session',
+        );
+      } else if (serverRecoverySucceeded) {
+        setCashfreeRetryMode('blocked');
+      }
+      if (confirmedCurrentPurchase) {
+        setCashfreeFlowState('success');
+        setStep('success');
+      }
     } catch {
       if (pendingPaymentsRef.current.length > 0) {
-        setPaymentStatusNotice('unavailable');
+        setCashfreeRetryMode('blocked');
+        setCashfreeFlowState('unavailable');
       }
       return;
     } finally {
       submissionInProgress.current = false;
       reconciliationStarted.current = false;
     }
-  }, [cartLines, dispatch, paymentReferenceLoaded, pendingPayments, recoverCashfreePayments, userId, verifyCashfreePayment]);
+  }, [
+    cartLines,
+    clearSavedPaymentReference,
+    dispatch,
+    paymentReferenceLoaded,
+    pendingPayments,
+    recoverCashfreePayments,
+    updatePendingPayments,
+    verifyCashfreePayment,
+    userId,
+  ]);
 
-  React.useEffect(() => {
+  useFocusEffect(useCallback(() => {
     const reconcileOnEntry = () => { reconcileSavedPayment().catch(() => undefined); };
     reconcileOnEntry();
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') reconcileOnEntry();
     });
     return () => subscription.remove();
-  }, [reconcileSavedPayment]);
+  }, [reconcileSavedPayment]));
+
+  const currentPendingPaymentId = pendingPayments.find(reference =>
+    samePurchase(reference.items, cartLines),
+  )?.paymentId;
+  React.useEffect(() => {
+    if (cashfreeFlowState !== 'pending' || !currentPendingPaymentId) return;
+    let active = true;
+    let retry = 0;
+    let timeout: ReturnType<typeof setTimeout>;
+    const delays = [2000, 5000, 10000];
+    const schedule = () => {
+      timeout = setTimeout(() => {
+        reconcilePendingPayment().catch(() => undefined);
+      }, delays[retry]);
+    };
+    const reconcilePendingPayment = async () => {
+      if (!active) return;
+      if (submissionInProgress.current || pendingPollInProgress.current) {
+        timeout = setTimeout(() => {
+          reconcilePendingPayment().catch(() => undefined);
+        }, 500);
+        return;
+      }
+      pendingPollInProgress.current = true;
+      try {
+        const verification = await verifyCashfreePayment({
+          paymentId: currentPendingPaymentId,
+        }).unwrap();
+        if (!active) return;
+        const status = verification.data;
+        setCashfreeRetryMode(retryModeFor(status));
+        if (status.status === 'paid') {
+          await clearSavedPaymentReference(currentPendingPaymentId);
+          dispatch(
+            removePurchasedCartLines({
+              userId,
+              items: cartLines,
+              originalCartItems: cartLines,
+            }),
+          );
+          setCashfreeFlowState('success');
+          setStep('success');
+          return;
+        }
+        if (status.status === 'paid_needs_review') {
+          setCashfreeFlowState('review');
+          return;
+        }
+        if (status.status === 'failed' || status.status === 'unpaid') {
+          await clearSavedPaymentReference(currentPendingPaymentId);
+          setCashfreeFlowState(
+            status.cancelled ||
+              status.providerStatus === 'NO_PAYMENT_ATTEMPTS'
+              ? 'cancelled'
+              : status.status === 'failed'
+                ? 'failed'
+                : 'idle',
+          );
+          return;
+        }
+        if (status.status === 'unavailable') {
+          setCashfreeFlowState('unavailable');
+          return;
+        }
+        if (retry < delays.length - 1) {
+          retry += 1;
+          schedule();
+        }
+      } catch {
+        if (active) {
+          setCashfreeRetryMode('blocked');
+          setCashfreeFlowState('unavailable');
+        }
+      } finally {
+        pendingPollInProgress.current = false;
+      }
+    };
+    schedule();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [
+    cartLines,
+    currentPendingPaymentId,
+    dispatch,
+    cashfreeFlowState,
+    clearSavedPaymentReference,
+    userId,
+    updatePendingPayments,
+    verifyCashfreePayment,
+  ]);
 
   const goBack = () => navigation.goBack();
 
@@ -650,31 +807,24 @@ export default function CheckoutScreen({ navigation, route }: Props) {
 
             {checkoutValidationError ? <Text style={styles.paymentNotice}>{checkoutValidationError}</Text> : null}
             {verifiedSummary && !summaryLinesMatch && <Text style={styles.paymentNotice}>Cart quantities changed. Return to Cart and review your items before payment.</Text>}
-            {paymentStatusNotice ? (
-              <View>
-                <Text style={styles.paymentNotice}>
-                  {paymentStatusNotice === 'cancelled'
-                    ? t('ui.checkout.paymentCancelled', {
-                        defaultValue: 'Payment cancelled. You can try again.',
-                      })
-                    : paymentStatusNotice === 'pending'
-                      ? t('ui.checkout.paymentPending')
-                      : t('ui.checkout.paymentNetworkFailure', {
-                          defaultValue:
-                            'Unable to check payment status. Please check your internet connection and try again.',
-                        })}
-                </Text>
-                {(paymentStatusNotice === 'pending' ||
-                  paymentStatusNotice === 'unavailable') && (
-                  <Button
-                    title={t('ui.checkout.checkPaymentStatus', {
-                      defaultValue: 'Check payment status',
-                    })}
-                    onPress={checkPendingPayment}
-                    disabled={placingOrder}
-                  />
-                )}
-              </View>
+            {cashfreeFlowState === 'cancelled' ? (
+              <Text style={styles.paymentNotice}>
+                {t('ui.checkout.paymentCancelled', {
+                  defaultValue: 'Payment cancelled. You can try again.',
+                })}
+              </Text>
+            ) : cashfreeFlowState === 'pending' ? (
+              <Text style={styles.paymentNotice}>
+                {t('ui.checkout.paymentPending', {
+                  defaultValue: 'Payment confirmation is pending. Your cart is unchanged.',
+                })}
+              </Text>
+            ) : cashfreeFlowState === 'unavailable' ? (
+              <Text style={styles.paymentNotice}>
+                {t('ui.checkout.paymentNetworkFailure', {
+                  defaultValue: 'Unable to verify payment yet. Your cart is unchanged.',
+                })}
+              </Text>
             ) : null}
 
             {changedPrices.length > 0 && <View style={styles.reviewCard}>
@@ -693,19 +843,19 @@ export default function CheckoutScreen({ navigation, route }: Props) {
         <View style={styles.reviewFooter}>
           <Button
             title={
-              placingOrder
+              paymentActionBusy
                 ? isOnlinePayment
                   ? t('ui.checkout.processingPayment')
                   : t('ui.checkout.placingOrder')
                 : isOnlinePayment
-                ? canResumeCurrentPayment
+                ? cashfreeRetryMode === 'reuse_session'
                   ? t('ui.checkout.resumePayment', { defaultValue: 'Resume Payment' })
-                  : retryPaymentAvailable
+                  : cashfreeRetryMode === 'create_new_session'
                     ? t('ui.checkout.retryPayment', { defaultValue: 'Retry Payment' })
                     : t('ui.checkout.payAmount', { amount: total.toFixed(2) })
                 : t('ui.checkout.placeOrder')
             }
-            disabled={placingOrder || !paymentReferenceLoaded || !payment || !verifiedSummary || verifiedIdentity !== summaryIdentity || !summaryLinesMatch || hasUnacceptedPriceChanges || !selectedAddress || paymentBlockedByUnresolvedAttempt}
+            disabled={paymentActionBusy || !paymentReferenceLoaded || !payment || !verifiedSummary || verifiedIdentity !== summaryIdentity || !summaryLinesMatch || hasUnacceptedPriceChanges || !selectedAddress || paymentBlockedByUnresolvedAttempt}
             onPress={placeOrder}
           />
         </View>

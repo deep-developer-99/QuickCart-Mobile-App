@@ -34,7 +34,10 @@ import {
   CFErrorResponse,
   CFPaymentGatewayService,
 } from 'react-native-cashfree-pg-sdk';
-import { startCashfreeTransaction } from '../cashfreePaymentService';
+import {
+  isCashfreeCancellationForOrder,
+  startCashfreeTransaction,
+} from '../cashfreePaymentService';
 
 const session = {
   paymentId: 'payment-id',
@@ -69,7 +72,7 @@ describe('startCashfreeTransaction', () => {
       errorCode: 'payment_failed',
       errorType: 'request_failed',
     });
-    expect(CFPaymentGatewayService.removeCallback).toHaveBeenCalledTimes(1);
+    expect(CFPaymentGatewayService.removeCallback).toHaveBeenCalledTimes(2);
   });
 
   it('resolves when Cashfree reports verification and removes its callback', async () => {
@@ -83,6 +86,67 @@ describe('startCashfreeTransaction', () => {
       type: 'verify',
       orderId: session.orderId,
     });
-    expect(CFPaymentGatewayService.removeCallback).toHaveBeenCalledTimes(1);
+    expect(CFPaymentGatewayService.removeCallback).toHaveBeenCalledTimes(2);
+  });
+
+  it('handles duplicate SDK callbacks only once', async () => {
+    const result = startCashfreeTransaction(session);
+    const callback = jest.mocked(CFPaymentGatewayService.setCallback).mock
+      .calls[0][0];
+
+    callback.onError(
+      new CFErrorResponse({ code: 'user_dropped', type: 'user_cancelled' }),
+      session.orderId,
+    );
+    callback.onVerify(session.orderId);
+
+    await expect(result).resolves.toMatchObject({ type: 'error' });
+    expect(CFPaymentGatewayService.removeCallback).toHaveBeenCalledTimes(2);
+  });
+
+  it('only treats an error callback for the active order as cancellation', () => {
+    const activeError = {
+      type: 'error' as const,
+      orderId: session.orderId,
+      errorCode: 'user_dropped',
+      errorType: 'user_cancelled',
+    };
+
+    expect(isCashfreeCancellationForOrder(activeError, session.orderId)).toBe(true);
+    expect(isCashfreeCancellationForOrder(activeError, 'previous-order')).toBe(false);
+    expect(
+      isCashfreeCancellationForOrder(
+        { ...activeError, orderId: '' },
+        session.orderId,
+      ),
+    ).toBe(false);
+  });
+
+  it('ignores callbacks from a superseded checkout session', async () => {
+    const first = startCashfreeTransaction(session);
+    const firstResult = first.then(
+      () => 'resolved',
+      error => error.message,
+    );
+    const firstCallback = jest.mocked(CFPaymentGatewayService.setCallback).mock
+      .calls[0][0];
+    const secondSession = { ...session, orderId: 'second-order' };
+    const second = startCashfreeTransaction(secondSession);
+    const secondCallback = jest.mocked(CFPaymentGatewayService.setCallback).mock
+      .calls[1][0];
+
+    await expect(firstResult).resolves.toBe(
+      'Cashfree checkout was superseded.',
+    );
+    firstCallback.onError(
+      new CFErrorResponse({ code: 'user_dropped', type: 'user_cancelled' }),
+      session.orderId,
+    );
+    secondCallback.onVerify(secondSession.orderId);
+
+    await expect(second).resolves.toEqual({
+      type: 'verify',
+      orderId: secondSession.orderId,
+    });
   });
 });

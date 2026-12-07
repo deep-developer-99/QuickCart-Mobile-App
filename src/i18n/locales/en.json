@@ -361,7 +361,7 @@
       "paymentReceived": "Payment received",
       "paymentReview": "Cashfree confirmed your payment, but the order needs a review. Please do not pay again; contact support if the order does not appear in My Orders.",
       "paymentProcessing": "Payment processing",
-      "paymentPending": "Cashfree is still processing your payment. Check My Orders before trying again.",
+      "paymentPending": "Payment confirmation is pending. Your cart is unchanged.",
       "paymentNotCompleted": "Payment not completed",
       "paymentNotConfirmed": "Cashfree could not confirm a successful payment. You can try again or choose Cash on Delivery.",
       "paymentFailed": "Payment failed. Please try again.",

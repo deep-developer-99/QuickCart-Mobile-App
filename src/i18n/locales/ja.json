@@ -361,7 +361,7 @@
       "paymentReceived": "支払いを受け付けました",
       "paymentReview": "Cashfreeで支払いが確認されましたが、注文の確認が必要です。再度支払わないでください。注文が注文履歴に表示されない場合はサポートにお問い合わせください。",
       "paymentProcessing": "支払い処理中",
-      "paymentPending": "Cashfreeで支払い処理中です。再試行する前に注文履歴を確認してください。",
+      "paymentPending": "支払い確認中です。カートの内容は変更されていません。",
       "paymentNotCompleted": "支払いが完了していません",
       "paymentNotConfirmed": "Cashfreeで支払いを確認できませんでした。再試行するか代金引換を選択してください。",
       "paymentFailed": "支払いに失敗しました。もう一度お試しください。",
