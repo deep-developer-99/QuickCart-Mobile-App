@@ -89,13 +89,21 @@ const cartSlice = createSlice({
     clearUserCart: (state, action: PayloadAction<string>) => {
       if (state.ownerId === action.payload) state.items = [];
     },
-    removePurchasedCartLines: (state, action: PayloadAction<{ userId: string; items: Array<{ productId: string; variantId: string; quantity: number }> }>) => {
+    removePurchasedCartLines: (state, action: PayloadAction<{ userId: string; items: Array<{ productId: string; variantId: string; quantity: number }>; originalCartItems?: Array<{ productId: string; variantId: string; quantity: number }> }>) => {
       if (state.ownerId !== action.payload.userId) return;
       for (const purchased of action.payload.items) {
         const item = state.items.find(entry => lineKey(entry) === `${purchased.productId}:${purchased.variantId}`);
         if (!item) continue;
-        item.quantity -= purchased.quantity;
-        if (item.quantity <= 0) state.items = state.items.filter(entry => lineKey(entry) !== `${purchased.productId}:${purchased.variantId}`);
+        // A delayed payment confirmation must not remove quantities added after
+        // the original checkout snapshot. Remove only when current quantity is
+        // no greater than the quantity that checkout attempted to purchase.
+        const original = action.payload.originalCartItems?.find(line => line.productId === purchased.productId && line.variantId === purchased.variantId);
+        if (!original || item.quantity === original.quantity) {
+          item.quantity -= purchased.quantity;
+        }
+        if (item.quantity <= 0) {
+          state.items = state.items.filter(entry => lineKey(entry) !== `${purchased.productId}:${purchased.variantId}`);
+        }
       }
     },
   },

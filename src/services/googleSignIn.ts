@@ -7,6 +7,7 @@ import {
   GoogleSignin,
   isSuccessResponse,
 } from '@react-native-google-signin/google-signin';
+import { stagingExternalIntegrationsDisabled } from '../config/mobileRuntime';
 
 GoogleSignin.configure({
   webClientId:
@@ -24,6 +25,9 @@ export type GoogleSignInStage =
 export const signInWithGoogle = async (
   onStage?: (stage: GoogleSignInStage) => void,
 ): Promise<string | null> => {
+  if (stagingExternalIntegrationsDisabled) {
+    throw new Error('Google/Firebase sign-in is disabled in staging.');
+  }
   onStage?.('google_play_services');
   await GoogleSignin.hasPlayServices({
     showPlayServicesUpdateDialog: true,

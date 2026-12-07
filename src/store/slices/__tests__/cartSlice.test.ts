@@ -55,8 +55,16 @@ describe('local cart slice', () => {
   it('removes only the quantity confirmed in a successful order', () => {
     let state = reducer(undefined, beginCartHydration('user-a'));
     state = reducer(state, hydrateCart({ userId: 'user-a', items: [{ product, variantId: 'variant-500', quantity: 3 }] }));
-    state = reducer(state, removePurchasedCartLines({ userId: 'user-a', items: [{ productId: 'product-a', variantId: 'variant-500', quantity: 2 }] }));
+    state = reducer(state, removePurchasedCartLines({ userId: 'user-a', items: [{ productId: 'product-a', variantId: 'variant-500', quantity: 2 }], originalCartItems: [{ productId: 'product-a', variantId: 'variant-500', quantity: 3 }] }));
     expect(state.items[0].quantity).toBe(1);
+  });
+
+  it('preserves newly added quantity when an older payment confirms late', () => {
+    let state = reducer(undefined, beginCartHydration('user-a'));
+    state = reducer(state, hydrateCart({ userId: 'user-a', items: [{ product, variantId: 'variant-500', quantity: 2 }] }));
+    state = reducer(state, addCartLine({ userId: 'user-a', product, variantId: 'variant-500', quantity: 1 }));
+    state = reducer(state, removePurchasedCartLines({ userId: 'user-a', items: [{ productId: 'product-a', variantId: 'variant-500', quantity: 2 }], originalCartItems: [{ productId: 'product-a', variantId: 'variant-500', quantity: 2 }] }));
+    expect(state.items[0].quantity).toBe(3);
   });
 
   it('applies rapid increments and decrements against the latest reducer state', () => {

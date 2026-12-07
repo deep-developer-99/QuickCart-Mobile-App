@@ -1,13 +1,13 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from 'react-native-geolocation-service';
 import { getToken } from './secureStorage';
+import { API_BASE_URL } from '../config/mobileRuntime';
 import {
   getApiErrorDiagnostics,
   logApiDiagnostic,
   safeApiPath,
 } from './apiDiagnostics';
 
-const API_BASE_URL = 'https://quickcart-bxod.onrender.com/api';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
 
 export interface LocationCoordinates {

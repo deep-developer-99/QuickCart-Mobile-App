@@ -4,6 +4,7 @@ import {
   CFPaymentGatewayService,
 } from 'react-native-cashfree-pg-sdk';
 import { CFEnvironment, CFSession } from 'cashfree-pg-api-contract';
+import { stagingExternalIntegrationsDisabled } from '../config/mobileRuntime';
 
 export interface CashfreeTransactionSession {
   paymentId: string;
@@ -19,6 +20,10 @@ export const startCashfreeTransaction = (
   session: CashfreeTransactionSession,
 ): Promise<void> =>
   new Promise((resolve, reject) => {
+    if (stagingExternalIntegrationsDisabled) {
+      reject(new Error('Payments are disabled in staging.'));
+      return;
+    }
     const cleanup = () => CFPaymentGatewayService.removeCallback();
     const callback: CFCallback = {
       onVerify: (_orderID: string) => {

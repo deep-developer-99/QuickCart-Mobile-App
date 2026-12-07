@@ -1,5 +1,6 @@
 import { AppText as Text } from '../../components/AppText';
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from 'react-i18next';
 import {
@@ -29,6 +30,7 @@ import {
   useVerifyCashfreePaymentMutation,
 } from '../../api/cashfreePaymentApi';
 import { startCashfreeTransaction } from '../../services/cashfreePaymentService';
+import { normalizePaymentReferences, removePaymentReferenceById, samePaymentPurchase, upsertPaymentReference, type PaymentReference } from '../../services/paymentReferences';
 import type { RootState, AppDispatch } from '../../store/store';
 import { removePurchasedCartLines } from '../../store/slices/cartSlice';
 import { variantSellingPrice } from '../../utils/variantPricing';
@@ -38,7 +40,24 @@ import type { ThemeColors } from '../../theme';
 import OrderSuccessIllustration from '../../assets/checkout/order-success.svg';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Checkout'>;
-const pendingPaymentKey = (userId: string) => `quickcart:pending-payment:${userId}`;
+const pendingPaymentKey = (userId: string) => `quickcart:pending-payments:${userId}`;
+type SavedPaymentReference = PaymentReference;
+async function readPaymentReferences(userId: string): Promise<SavedPaymentReference[]> {
+  const raw = await AsyncStorage.getItem(pendingPaymentKey(userId));
+  if (!raw) return [];
+  return normalizePaymentReferences(JSON.parse(raw) as unknown);
+}
+async function savePaymentReference(userId: string, reference: SavedPaymentReference) {
+  const references = await readPaymentReferences(userId);
+  await AsyncStorage.setItem(pendingPaymentKey(userId), JSON.stringify(upsertPaymentReference(references, reference)));
+}
+async function removePaymentReference(userId: string, paymentId: string) {
+  const references = await readPaymentReferences(userId);
+  const remaining = removePaymentReferenceById(references, paymentId);
+  if (remaining.length) await AsyncStorage.setItem(pendingPaymentKey(userId), JSON.stringify(remaining));
+  else await AsyncStorage.removeItem(pendingPaymentKey(userId));
+}
+const samePurchase = samePaymentPurchase;
 
 type Step = 'payment' | 'success';
 type PaymentMethod =
@@ -71,21 +90,22 @@ export default function CheckoutScreen({ navigation, route }: Props) {
   const cartLinesKey = JSON.stringify(cartLines);
   const summaryIdentity = `${userId}:${cartLinesKey}`;
   const submissionInProgress = useRef(false);
-  const unresolvedPayment = useRef(false);
-  const [pendingPaymentId, setPendingPaymentId] = useState<string | null>(null);
-  const [pendingCartLines, setPendingCartLines] = useState<typeof cartLines>([]);
+  const [pendingPayments, setPendingPayments] = useState<SavedPaymentReference[]>([]);
+  const pendingPaymentsRef = useRef<SavedPaymentReference[]>([]);
+  const updatePendingPayments = (update: (previous: SavedPaymentReference[]) => SavedPaymentReference[]) => {
+    pendingPaymentsRef.current = update(pendingPaymentsRef.current);
+    setPendingPayments(pendingPaymentsRef.current);
+  };
   const [paymentReferenceLoaded, setPaymentReferenceLoaded] = useState(false);
+  const reconciliationStarted = useRef(false);
   React.useEffect(() => {
     let current = true;
     if (!userId) { setPaymentReferenceLoaded(false); return; }
     setPaymentReferenceLoaded(false);
-    AsyncStorage.getItem(pendingPaymentKey(userId)).then(stored => {
+    readPaymentReferences(userId).then(saved => {
       if (!current) return;
-      const saved = stored ? JSON.parse(stored) as { paymentId: string; items: typeof cartLines } : null;
-      const paymentId = saved?.paymentId ?? null;
-      setPendingCartLines(saved?.items ?? []);
-      setPendingPaymentId(paymentId);
-      unresolvedPayment.current = Boolean(paymentId);
+      pendingPaymentsRef.current = saved;
+      setPendingPayments(saved);
       setPaymentReferenceLoaded(true);
     }).catch(() => { if (current) setPaymentReferenceLoaded(true); });
     return () => { current = false; };
@@ -138,7 +158,7 @@ export default function CheckoutScreen({ navigation, route }: Props) {
   const selectedAddress = addresses.find(address => address._id === addressId);
 
   const placeOrder = async () => {
-    if (submissionInProgress.current || unresolvedPayment.current) return;
+    if (submissionInProgress.current) return;
     if (!addressId || !addresses.some(address => address._id === addressId)) {
       Alert.alert(
         t('ui.checkout.selectAddress'),
@@ -159,6 +179,14 @@ export default function CheckoutScreen({ navigation, route }: Props) {
       return;
     }
     if (!payment) return;
+    const matchingPending = pendingPaymentsRef.current.some(reference => samePurchase(reference.items, cartLines));
+    if (matchingPending) {
+      await reconcileSavedPayment();
+      if (pendingPaymentsRef.current.some(reference => samePurchase(reference.items, cartLines))) {
+        Alert.alert(t('ui.checkout.paymentProcessing'), t('ui.checkout.paymentPending'));
+        return;
+      }
+    }
     if (hasUnacceptedPriceChanges) {
       Alert.alert(t('ui.checkout.reviewOrder'), 'Review and accept the updated item prices before continuing.');
       return;
@@ -174,10 +202,9 @@ export default function CheckoutScreen({ navigation, route }: Props) {
           items: cartLines,
           expectedTotal: verifiedSummary.data.totalAmount,
         }).unwrap();
-        unresolvedPayment.current = true;
-        setPendingPaymentId(session.data.paymentId);
-        setPendingCartLines(cartLines);
-        await AsyncStorage.setItem(pendingPaymentKey(userId), JSON.stringify({ paymentId: session.data.paymentId, items: cartLines }));
+        const reference = { paymentId: session.data.paymentId, items: cartLines };
+        updatePendingPayments(previous => upsertPaymentReference(previous, reference));
+        await savePaymentReference(userId, reference);
 
         // Cashfree's SDK callback is not proof of payment. Always verify with our backend.
         try {
@@ -196,10 +223,9 @@ export default function CheckoutScreen({ navigation, route }: Props) {
         }).unwrap();
 
         if (verification.data.status === 'paid') {
-          unresolvedPayment.current = false;
-          setPendingPaymentId(null);
-          await AsyncStorage.removeItem(pendingPaymentKey(userId));
-          dispatch(removePurchasedCartLines({ userId, items: cartLines }));
+          updatePendingPayments(previous => removePaymentReferenceById(previous, session.data.paymentId));
+          await removePaymentReference(userId, session.data.paymentId);
+          dispatch(removePurchasedCartLines({ userId, items: cartLines, originalCartItems: cartLines }));
           setStep('success');
           return;
         }
@@ -224,14 +250,13 @@ export default function CheckoutScreen({ navigation, route }: Props) {
           t('ui.checkout.paymentNotCompleted'),
           t('ui.checkout.paymentNotConfirmed'),
         );
-        unresolvedPayment.current = false;
-        setPendingPaymentId(null);
-        await AsyncStorage.removeItem(pendingPaymentKey(userId));
+        updatePendingPayments(previous => removePaymentReferenceById(previous, session.data.paymentId));
+        await removePaymentReference(userId, session.data.paymentId);
         return;
       }
 
       await createOrder({ addressId, paymentMethod: 'COD', items: cartLines, expectedTotal: verifiedSummary.data.totalAmount }).unwrap();
-      dispatch(removePurchasedCartLines({ userId, items: cartLines }));
+      dispatch(removePurchasedCartLines({ userId, items: cartLines, originalCartItems: cartLines }));
 
       setStep('success');
     } catch (error: any) {
@@ -256,20 +281,20 @@ export default function CheckoutScreen({ navigation, route }: Props) {
   };
 
   const checkPendingPayment = async () => {
+    const pendingPaymentId = pendingPayments[0]?.paymentId;
     if (!pendingPaymentId || submissionInProgress.current) return;
     submissionInProgress.current = true;
     try {
       const verification = await verifyCashfreePayment({ paymentId: pendingPaymentId }).unwrap();
       if (verification.data.status === 'paid') {
-        await AsyncStorage.removeItem(pendingPaymentKey(userId));
-        unresolvedPayment.current = false;
-        setPendingPaymentId(null);
-        dispatch(removePurchasedCartLines({ userId, items: pendingCartLines }));
-        setStep('success');
+        await removePaymentReference(userId, pendingPaymentId);
+        updatePendingPayments(previous => removePaymentReferenceById(previous, pendingPaymentId));
+        const reference = pendingPayments.find(entry => entry.paymentId === pendingPaymentId);
+        if (reference) dispatch(removePurchasedCartLines({ userId, items: reference.items, originalCartItems: reference.items }));
+        if (reference && samePurchase(reference.items, cartLines)) setStep('success');
       } else if (verification.data.status === 'failed') {
-        await AsyncStorage.removeItem(pendingPaymentKey(userId));
-        unresolvedPayment.current = false;
-        setPendingPaymentId(null);
+        await removePaymentReference(userId, pendingPaymentId);
+        updatePendingPayments(previous => removePaymentReferenceById(previous, pendingPaymentId));
         Alert.alert(t('ui.checkout.paymentNotCompleted'), t('ui.checkout.paymentNotConfirmed'));
       } else {
         Alert.alert(t('ui.checkout.paymentProcessing'), verification.data.status === 'paid_needs_review' ? t('ui.checkout.paymentReview') : t('ui.checkout.paymentPending'));
@@ -278,6 +303,44 @@ export default function CheckoutScreen({ navigation, route }: Props) {
       Alert.alert(t('ui.checkout.paymentStatusUnavailable'), t('ui.checkout.paymentCheckAgain'));
     } finally { submissionInProgress.current = false; }
   };
+
+  const reconcileSavedPayment = useCallback(async () => {
+    if (!paymentReferenceLoaded || pendingPayments.length === 0 || submissionInProgress.current || reconciliationStarted.current) return;
+    reconciliationStarted.current = true;
+    submissionInProgress.current = true;
+    try {
+      let confirmedCurrentPurchase = false;
+      for (const reference of pendingPayments) {
+        const verification = await verifyCashfreePayment({ paymentId: reference.paymentId }).unwrap();
+        if (verification.data.status === 'paid' || verification.data.status === 'failed') {
+          await removePaymentReference(userId, reference.paymentId);
+          updatePendingPayments(previous => removePaymentReferenceById(previous, reference.paymentId));
+          if (verification.data.status === 'paid') {
+            dispatch(removePurchasedCartLines({ userId, items: reference.items, originalCartItems: reference.items }));
+            if (samePurchase(reference.items, cartLines)) confirmedCurrentPurchase = true;
+          }
+        } else if (verification.data.status === 'paid_needs_review') {
+          Alert.alert(t('ui.checkout.paymentReceived'), t('ui.checkout.paymentReview'));
+        }
+      }
+      if (confirmedCurrentPurchase) setStep('success');
+    } catch {
+      // Keep the reference for a user initiated retry when the server is unavailable.
+      return;
+    } finally {
+      submissionInProgress.current = false;
+      reconciliationStarted.current = false;
+    }
+  }, [cartLines, dispatch, paymentReferenceLoaded, pendingPayments, t, userId, verifyCashfreePayment]);
+
+  React.useEffect(() => {
+    const reconcileOnEntry = () => { reconcileSavedPayment().catch(() => undefined); };
+    reconcileOnEntry();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') reconcileOnEntry();
+    });
+    return () => subscription.remove();
+  }, [reconcileSavedPayment]);
 
   const goBack = () => navigation.goBack();
 
@@ -386,14 +449,14 @@ export default function CheckoutScreen({ navigation, route }: Props) {
             </View>
 
             {isOnlinePayment && (
-              <Text style={styles.paymentNotice}>{t('ui.checkout.onlineNotice')}</Text>
+        <Text style={styles.paymentNotice}>Secure online payments powered by Cashfree.</Text>
             )}
 
             {checkoutValidationError ? <Text style={styles.paymentNotice}>{checkoutValidationError}</Text> : null}
             {verifiedSummary && !summaryLinesMatch && <Text style={styles.paymentNotice}>Cart quantities changed. Return to Cart and review your items before payment.</Text>}
-            {pendingPaymentId && <View style={styles.reviewCard}>
-              <Text style={styles.reviewLabel}>Payment status pending</Text>
-              <Text style={styles.reviewText}>Check the previous payment before starting another order.</Text>
+            {pendingPayments.length > 0 && <View style={styles.reviewCard}>
+              <Text style={styles.reviewLabel}>Previous payment check</Text>
+              <Text style={styles.reviewText}>{pendingPayments.length} unresolved transaction{pendingPayments.length === 1 ? '' : 's'} are retained for reconciliation. Separate purchases remain available.</Text>
               <Button title="Check payment status" onPress={checkPendingPayment} disabled={placingOrder} />
             </View>}
 
@@ -421,7 +484,7 @@ export default function CheckoutScreen({ navigation, route }: Props) {
                 ? t('ui.checkout.payAmount', { amount: total.toFixed(2) })
                 : t('ui.checkout.placeOrder')
             }
-            disabled={placingOrder || !paymentReferenceLoaded || Boolean(pendingPaymentId) || !payment || !verifiedSummary || verifiedIdentity !== summaryIdentity || !summaryLinesMatch || hasUnacceptedPriceChanges || !selectedAddress}
+            disabled={placingOrder || !paymentReferenceLoaded || !payment || !verifiedSummary || verifiedIdentity !== summaryIdentity || !summaryLinesMatch || hasUnacceptedPriceChanges || !selectedAddress}
             onPress={placeOrder}
           />
         </View>

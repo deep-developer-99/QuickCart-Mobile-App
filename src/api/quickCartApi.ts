@@ -26,6 +26,7 @@ import {
 } from '../store/slices/wishlistSlice';
 import { logout } from '../store/slices/authSlice';
 import { deactivateLocalCart } from '../services/cartStorage';
+import { API_BASE_URL } from '../config/mobileRuntime';
 
 interface VerifyOtpResponse {
   success: boolean;
@@ -281,8 +282,6 @@ interface MeResponse {
     role: string;
   };
 }
-
-const API_BASE_URL = 'https://quickcart-bxod.onrender.com/api';
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,

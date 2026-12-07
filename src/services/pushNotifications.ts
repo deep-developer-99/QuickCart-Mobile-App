@@ -17,6 +17,7 @@ import { quickCartApi } from '../api/quickCartApi';
 import { store } from '../store/store';
 import { navigationRef } from '../navigation/RootNavigator';
 import type { CartProduct } from '../api/quickCartApi';
+import { stagingExternalIntegrationsDisabled } from '../config/mobileRuntime';
 
 export type NotificationData = {
   event?: string;
@@ -260,6 +261,7 @@ export const flushPendingNotification = () => {
 export const registerCurrentDeviceToken = async (
   isActive: () => boolean = () => true,
 ) => {
+  if (stagingExternalIntegrationsDisabled) return null;
   if (!isActive()) return null;
   const token = await getToken(getMessaging());
   if (!token || !isActive()) return null;
@@ -272,6 +274,10 @@ export const registerCurrentDeviceToken = async (
 };
 
 export const removeCurrentDeviceToken = async () => {
+  if (stagingExternalIntegrationsDisabled) {
+    registeredToken = null;
+    return;
+  }
   try {
     const token = await getToken(getMessaging());
     if (token) {
@@ -295,6 +301,7 @@ export const openNotificationSettings = async () => {
 };
 
 export const hasPushNotificationPermission = async (): Promise<boolean> => {
+  if (stagingExternalIntegrationsDisabled) return false;
   if (Platform.OS === 'android') {
     // Android 12 and earlier do not require this runtime permission.
     if (Platform.Version < 33) {
@@ -319,6 +326,7 @@ export const hasPushNotificationPermission = async (): Promise<boolean> => {
 };
 
 export const requestPushNotificationPermission = async (): Promise<boolean> => {
+  if (stagingExternalIntegrationsDisabled) return false;
   const messaging = getMessaging();
   let granted = true;
 
@@ -355,6 +363,7 @@ export const configurePushNotifications = async (
   onForegroundMessage: (message: ForegroundMessage) => void,
   isActive: () => boolean = () => true,
 ) => {
+  if (stagingExternalIntegrationsDisabled) return () => undefined;
   listenerCleanup?.();
   listenerCleanup = null;
   const version = ++configureVersion;

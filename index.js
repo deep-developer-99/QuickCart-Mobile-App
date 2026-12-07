@@ -7,10 +7,12 @@ import { getMessaging, setBackgroundMessageHandler } from '@react-native-firebas
 import App from './App';
 import { name as appName } from './app.json';
 
-setBackgroundMessageHandler(getMessaging(), async remoteMessage => {
-  // Notification payloads are displayed by the OS while the app is backgrounded
-  // or terminated. Data is handled when the user opens the notification.
-  console.log('Background notification received:', remoteMessage.messageId);
-});
+if (process.env.QUICKCART_STAGING_DISABLE_EXTERNALS !== 'true') {
+  setBackgroundMessageHandler(getMessaging(), async remoteMessage => {
+    // Notification payloads are displayed by the OS while the app is backgrounded
+    // or terminated. Data is handled when the user opens the notification.
+    console.log('Background notification received:', remoteMessage.messageId);
+  });
+}
 
 AppRegistry.registerComponent(appName, () => App);
